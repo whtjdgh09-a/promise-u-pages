@@ -31,10 +31,12 @@ Operator: Haeyo chekchek · Contact: <a href="mailto:promiseu.help@chekcheki.kr"
 <h2>1. What we collect</h2>
 <ul>
   <li><b>When you sign up:</b> email, password (stored encrypted), nickname, and your confirmation that you are 13 or older. If you sign in with Google, Google shares your name, email address, profile picture link and a Google account ID with us to create your account; we use the name only to suggest a nickname. We never receive your Google password.</li>
-  <li><b>While you use the app:</b> your blocked apps and which list each is on (Just me or Together), including any browser or app-cloning app that Promise U locked automatically because it was installed while protection was on (only its app name, an “automatic” mark, and when it was locked); the lock hours you set for each list and the time zone they use; a record each time the lock screen appeared (app name and time); the periods when protection was off and the time of the last protection check; unlock and settings-change requests (including the reason you write) and their results; group join and leave records; cheat-day requests and answers; which blocked apps you allowed on the web (only the app name, never web addresses); your cheer message; streaks and badges; your last-active time; whether you turned on promise alerts, and which alerts were sent (so the same alert is not sent twice).</li>
+  <li><b>While you use the app:</b> your blocked apps and which list each is on (Just me or Together), including any browser or app-cloning app that Promise U locked automatically because it was installed while protection was on (only its app name, an “automatic” mark, and when it was locked); the lock hours you set for each list and the time zone they use; a record each time the lock screen appeared (app name and time); the periods when protection was off and the time of the last protection check; unlock and settings-change requests (including the reason you write) and their results; group join and leave records; Cheat Day requests and answers; which blocked apps you allowed on the web (only the app name, never web addresses); your cheer message; streaks and badges; your last-active time; whether you turned on promise alerts, and which alerts were sent (so the same alert is not sent twice).</li>
   <li><b>If you choose to add it:</b> a profile photo, a friend code.</li>
   <li><b>Automatically:</b> a push-notification token; a <b>one-way hash</b> of a device identifier, used to stop abuse of friend-invite rewards (the real identifier never leaves your phone); a <b>random install code</b> the app creates when you install it, which lets us tell when the app was removed and reinstalled or its data was cleared (it is not linked to your name or phone and is deleted with your account); daily check-in dates; purchase records, including whether you pay for Together for your group and which plan; if you turn on promise alerts, the result of the silent check that tells whether the app is still installed.</li>
   <li><b>When you contact support:</b> your message, any screenshots or app logs you attach, app version, device model and OS version.</li>
+  <li><b>If you join a group on the web</b> (for friends without an Android phone): your email, nickname and confirmation that you are 13 or older; the group you join; your answers to requests (approve or decline, and an optional message); the type of device you answered from; your email settings; and whether you asked us to tell you when an iPhone app is available. To keep you signed in, the page stores a sign-in token in your browser. We do not use cookies for tracking.</li>
+  <li><b>Type of device used to answer a request:</b> when anyone approves or declines a request, we store only a general label, such as “app”, “iPhone (web)” or “Windows PC (web)”, determined from the standard information your app or browser sends. We do not store the full browser details or your IP address with it.</li>
 </ul>
 
 <h2>2. How we use the Accessibility service</h2>
@@ -47,6 +49,8 @@ Operator: Haeyo chekchek · Contact: <a href="mailto:promiseu.help@chekcheki.kr"
 <h2>4. Who can see it</h2>
 <ul>
   <li><b>Members of your group:</b> your nickname, profile photo and cheer message; your unlock and settings-change requests (including the app, the reason you write and, for lock-hours changes, the old and new hours and their time zone) and their results; group events such as joining, leaving and cheat days; who pays for Together and which plan; your last-active time, last protection check and the time you last reinstalled the app (only the time, not the reason); and <b>daily totals only</b> — how many times you held back, how many requests you made, and how many minutes protection was off — counted only for the time after you both were in the group.</li>
+  <li><b>Your current protection status (shown to your group whatever your alert settings):</b> whether your protection is off right now and since when, whether Promise U appears to have been removed, a “New account” label during your first 7 days (on the group screen and on requests to join a group), and a notice when you change your phone's time zone while you have lock hours (not which time zone). Only the period that is off right now is shown, not each past pause.</li>
+  <li><b>If a member of your group uses the web:</b> the requests they can answer (your nickname, the app, the reason you write and how long you asked for) are also sent to them by email, and they receive an optional weekly summary of your group's days kept and requests. Your group can also see which type of device each answer came from.</li>
   <li><b>Promise alerts (only if you turn them on):</b> if you and another member both turn on promise alerts, each of you gets a short notification when the other's protection was off for more than 30 minutes in a day (time a friend approved and cheat days do not count), when their phone sent no protection check for 12 hours, or when Promise U appears to have been removed, had its data cleared, or was reinstalled. You get the same notification about yourself. These alerts never include app names, exact times, or what you did on your phone. Whether you turned them on or off is visible to your group, and they stop as soon as you turn them off or leave the group. To tell whether the app was removed, our server occasionally sends a silent message to your push-notification token.</li>
   <li><b>Not visible to your group:</b> your detailed records — which app the lock screen appeared on and exactly when, your raw protection-off periods, and your full blocked-app list. Only you can see these.</li>
   <li><b>The operator:</b> support messages and reports. We do not sell your personal information or share it for advertising.</li>
@@ -60,7 +64,7 @@ Operator: Haeyo chekchek · Contact: <a href="mailto:promiseu.help@chekcheki.kr"
 <tr><td>Google Firebase Cloud Messaging</td><td>Push token, notification content</td><td>Notifications</td><td>United States and others</td></tr>
 <tr><td>Anthropic (Claude)</td><td>Support messages</td><td>Translation, reply drafts</td><td>United States</td></tr>
 <tr><td>DeepL</td><td>Support messages</td><td>Translation</td><td>Germany (EU)</td></tr>
-<tr><td>Resend</td><td>Support notification emails (part of the message)</td><td>Passing support requests to the operator</td><td>United States</td></tr>
+<tr><td>Resend</td><td>Support notification emails (part of the message); sign-in codes; emails to web members (request details, weekly summary)</td><td>Passing support requests to the operator; sending sign-in codes and emails</td><td>United States</td></tr>
 <tr><td>Google Play</td><td>Purchase information</td><td>Payments</td><td>United States and others</td></tr>
 <tr><td>Google Sign-In (only if you use it)</td><td>Name, email address, profile picture link, Google account ID</td><td>Sign-in</td><td>United States and others</td></tr>
 <tr><td>Cloudflare (Email Routing, Workers)</td><td>Emails you send to our support address</td><td>Receiving support email and preparing a reply for the operator to approve (replies are sent through Resend)</td><td>United States and others</td></tr>
@@ -71,7 +75,8 @@ Operator: Haeyo chekchek · Contact: <a href="mailto:promiseu.help@chekcheki.kr"
 <p>When you delete your account, we delete the information above without delay. Copies in server backups disappear within 30 days after deletion. Records of failed invite-code attempts are deleted after one day. Payment records that the law requires us to keep are kept separately, only for the period the law requires.</p>
 
 <h2>7. Your choices</h2>
-<p>In the app you can change or remove your nickname and photo, and you can delete everything at any time with <b>Settings → Delete account</b>. You can also use our <a href="delete-account.html">account deletion page</a>. To ask for access, correction, deletion or restriction of your data, contact us at the address above.</p>
+<p>In the app you can change or remove your nickname and photo, and you can delete everything at any time with <b>Settings &gt; Delete account</b>. You can also use our <a href="delete-account.html">account deletion page</a>. To ask for access, correction, deletion or restriction of your data, contact us at the address above.</p>
+<p>If you use Promise U on the web, you can turn request emails and the weekly summary on or off in the page's settings, and every email has a link to stop all Promise U emails. You can also delete your account on the web page.</p>
 
 <h2>8. Children</h2>
 <p>Promise U is not for children under 13, and they cannot sign up.</p>
@@ -81,7 +86,7 @@ Operator: Haeyo chekchek · Contact: <a href="mailto:promiseu.help@chekcheki.kr"
 <p>Data is encrypted in transit, access to database rows is restricted per user, and passwords and tokens are stored as hashes.</p>
 
 <h2>10. We do not sell your information</h2>
-<p>We do not sell or share your personal information for advertising, and Promise U has no ads or advertising trackers. The app does not track you across other apps or websites, so there is no “Do Not Track” setting to honor. If you live in California, you may ask us what we hold about you or ask us to delete it: use <b>Settings → Delete account</b> in the app, or contact us.</p>
+<p>We do not sell or share your personal information for advertising, and Promise U has no ads or advertising trackers. The app does not track you across other apps or websites, so there is no “Do Not Track” setting to honor. If you live in California, you may ask us what we hold about you or ask us to delete it: use <b>Settings &gt; Delete account</b> in the app, or contact us.</p>
 
 <h2>11. If you live in Canada (including Québec)</h2>
 <p>The person in charge of protecting your personal information is the operator, Haeyo chekchek, reachable at <a href="mailto:promiseu.help@chekcheki.kr">promiseu.help@chekcheki.kr</a>.</p>
@@ -106,6 +111,8 @@ Operator: Haeyo chekchek · Contact: <a href="mailto:promiseu.help@chekcheki.kr"
   <li><b>선택해서 넣을 때:</b> 프로필 사진, 친구 코드</li>
   <li><b>자동으로:</b> 알림을 위한 푸시 토큰, 친구 초대 보상 악용을 막기 위한 <b>기기 식별값의 단방향 해시</b>(실제 식별값은 폰 밖으로 나가지 않음), 앱을 처음 깔 때 앱이 만드는 <b>무작위 설치 번호</b>(앱을 지우고 다시 깔았거나 데이터를 지웠는지 알아보는 데만 쓰며, 이름·전화번호와 연결되지 않고 계정을 지우면 함께 지워짐), 하루 출석 날짜, 구매 기록(그룹의 Together를 결제하는지와 어떤 요금제인지 포함), 약속 결과 알림을 켰다면 앱이 아직 깔려 있는지 알아보는 조용한 확인의 결과</li>
   <li><b>문의할 때:</b> 문의 글, 첨부한 스크린샷·앱 기록, 앱 버전·기기 모델·OS 버전</li>
+  <li><b>웹으로 그룹에 들어올 때</b>(안드로이드 폰이 없는 친구): 이메일, 닉네임, 만 13세 이상 확인, 들어온 그룹, 요청에 한 답(승인·거절과 선택 메시지), 답한 기기 종류, 메일 설정, 아이폰 앱이 나오면 알림을 받을지. 로그인을 유지하려고 브라우저에 로그인 토큰을 저장합니다. 추적용 쿠키는 쓰지 않습니다.</li>
+  <li><b>요청에 답한 기기 종류:</b> 누가 요청을 승인·거절하면, 앱이나 브라우저가 보내는 표준 정보로 「앱」「iPhone(웹)」「Windows PC(웹)」 같은 큰 분류만 저장합니다. 브라우저 상세 정보나 IP 주소는 함께 저장하지 않습니다.</li>
 </ul>
 
 <h2>2. 접근성 서비스는 이렇게만 써요</h2>
@@ -118,6 +125,7 @@ Operator: Haeyo chekchek · Contact: <a href="mailto:promiseu.help@chekcheki.kr"
 <h2>4. 누가 볼 수 있나요</h2>
 <ul>
   <li><b>같은 그룹 멤버:</b> 닉네임, 프로필 사진, 응원 한마디, 잠금 해제·설정 변경 요청(앱과 이유 글, 잠금 시간을 바꿀 때는 바꾸기 전·후 시간과 그 시간대 포함)과 결과, 가입·나감·치팅데이 같은 그룹 기록, Together를 누가 어떤 요금제로 결제하는지, 마지막 사용·보호 확인 시각, 앱을 다시 설치한 시각(시각만 보이고 이유는 보이지 않음), 그리고 <b>하루 합계만</b>(참은 횟수, 요청 횟수, 보호 꺼진 분) — 둘 다 그룹에 있던 때 것만</li>
+  <li><b>그룹 멤버가 웹을 쓸 때:</b> 그 멤버가 답할 수 있는 요청(닉네임, 앱, 이유 글, 요청한 시간)이 메일로도 가고, 선택하면 그룹의 지킨 날·요청을 모은 주간 요약 메일도 받습니다. 그룹은 각 답이 어떤 기기 종류에서 왔는지도 볼 수 있습니다.</li>
   <li><b>약속 결과 알림(켰을 때만):</b> 나와 다른 멤버가 둘 다 약속 결과 알림을 켜면, 상대의 보호가 하루 30분 넘게 꺼졌을 때(친구가 승인한 시간·치팅데이는 빼고), 상대 폰에서 12시간 동안 보호 확인이 오지 않았을 때, Promise U가 지워졌거나 데이터가 지워졌거나 다시 설치된 것으로 보일 때 서로 짧은 알림을 받습니다. 나에 대한 같은 알림은 나도 받습니다. 알림에는 앱 이름, 정확한 시각, 폰에서 한 일이 절대 들어가지 않습니다. 켜고 끈 것은 그룹에 보이며, 끄거나 그룹을 나가면 바로 멈춥니다. 앱이 지워졌는지 알아보기 위해 서버가 가끔 내 푸시 토큰으로 조용한(소리·화면 없는) 확인 메시지를 보냅니다.</li>
   <li><b>지금 보호 상태(알림 설정과 상관없이 그룹에 보임):</b> 지금 보호가 꺼져 있는지와 언제부터인지, Promise U가 지워진 것으로 보이는지, 가입 7일 안 계정의 「New account」 표시(그룹 화면과 그룹 참여 요청), 잠금 시간이 있을 때 폰 시간대를 바꿨다는 알림(어느 시간대인지는 알리지 않음). 지금 꺼져 있는 구간만 보이고, 지난 멈춤 하나하나는 보이지 않습니다.</li>
   <li><b>그룹에 보이지 않는 것:</b> 어떤 앱에서 언제 잠금 화면이 떴는지 같은 상세 기록, 보호 꺼짐 원본 기록, 막는 앱 전체 목록. 이것들은 본인만 봅니다.</li>
@@ -130,6 +138,7 @@ Operator: Haeyo chekchek · Contact: <a href="mailto:promiseu.help@chekcheki.kr"
 
 <h2>6. 내 정보 관리</h2>
 <p>앱의 설정에서 닉네임·사진을 바꾸거나 지울 수 있고, <b>설정 &gt; 계정 삭제</b>로 언제든 모든 정보를 지울 수 있습니다. <a href="delete-account.html#ko">계정 삭제 안내 페이지</a>도 이용할 수 있어요. 열람·정정·삭제·처리 정지 요청은 문의처로 보내 주세요.</p>
+<p>웹으로 쓰면 페이지 설정에서 요청 메일·주간 요약을 켜고 끌 수 있고, 모든 메일에 Promise U 메일을 전부 끄는 링크가 있습니다. 웹 페이지에서 계정도 지울 수 있습니다.</p>
 
 <h2>7. 만 13세 미만</h2>
 <p>만 13세 미만은 가입할 수 없습니다.</p>
