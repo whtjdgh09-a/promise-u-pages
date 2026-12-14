@@ -1,12 +1,15 @@
 // One-step email opt-out from the link at the bottom of every Promise U email (no sign-in).
 // A button press is required so that mail scanners opening the link don't unsubscribe anyone.
 "use strict";
+if (window.top !== window.self) { document.documentElement.replaceChildren(); throw new Error("framed"); } // review 3
 (function () {
   const URL_ = "https://gehmlmbzzdxesswlshbv.supabase.co/rest/v1/rpc/mail_unsubscribe";
   const KEY = "sb_publishable_Dg7jTakF5SVp1vCqc5BIzA_Xf30bcSw"; // public key, same as the app
   const q = new URLSearchParams(location.search);
   const token = (q.get("t") || "").toLowerCase();
   const what = q.get("w") === "weekly" ? "weekly" : "all";
+  // Review 4: take the token out of the address bar and history once read
+  history.replaceState(null, "", location.pathname + (what === "weekly" ? "?w=weekly" : ""));
   const $ = (id) => document.getElementById(id);
   const label = what === "weekly" ? "Stop weekly summaries" : "Stop all Promise U emails";
   $("title").textContent = label;

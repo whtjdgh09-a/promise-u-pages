@@ -1,14 +1,19 @@
-// Promise U for friends (web approval, D-158).
+// Promise U for friends (web approval, D-162; look D-164 = same dark style as the app).
 // A friend without the Android app signs in with an email code and answers the group's requests here.
 // All rules stay on the server (24-hour rule, same-phone rule, 30-minute expiry, Android browser approvals blocked).
 // The page only calls the same RPCs as the app. Everything user-written is shown with textContent (no innerHTML).
 "use strict";
+
+// Review 3: never run inside someone else's frame (clickjacking). GitHub Pages can't send frame-ancestors.
+if (window.top !== window.self) { document.documentElement.replaceChildren(); throw new Error("framed"); }
 
 const SUPABASE_URL = "https://gehmlmbzzdxesswlshbv.supabase.co";
 const SUPABASE_KEY = "sb_publishable_Dg7jTakF5SVp1vCqc5BIzA_Xf30bcSw"; // public key, same as the app
 const TERMS_VERSION = "2026-12-02"; // lib/config/app_config.dart termsVersion
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.haeyochekchek.promiseu";
 const REFRESH_MS = 15000;
+const HOLD_MS = 1500;   // same as the app's hold-to-approve
+const RESEND_S = 60;
 
 const APP_NAMES = {
   "com.zhiliaoapp.musically": "TikTok", "com.zhiliaoapp.musically.go": "TikTok Lite", "com.ss.android.ugc.trill": "TikTok",
@@ -24,25 +29,32 @@ const APP_NAMES = {
 const appName = (p) => APP_NAMES[p] || p || "an app";
 
 const DEVICE_LABEL = {
-  APP: "in the app", WEB_IPHONE: "on iPhone (web)", WEB_IPAD: "on iPad (web)", WEB_ANDROID: "on Android (web)",
-  WEB_MAC: "on Mac (web)", WEB_WINDOWS: "on Windows (web)", WEB_OTHER: "on the web",
+  APP: "in the app", WEB_IPHONE: "on iPhone", WEB_IPAD: "on iPad", WEB_ANDROID: "on Android web",
+  WEB_MAC: "on Mac", WEB_WINDOWS: "on Windows", WEB_OTHER: "on the web",
 };
 
 const ua = navigator.userAgent || "";
 const IS_ANDROID = /android/i.test(ua);
 const IS_IOS = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
 const STANDALONE = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const SHOW_A2HS = IS_IOS && !STANDALONE;
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: "pu-friend-auth" },
 });
 
+// Link from the app: ?code=INVITE&from=Name (name is for display only, never sent anywhere)
 const params = new URLSearchParams(location.search);
 const deepLink = { open: params.get("open"), id: params.get("id"), code: params.get("code") };
-if (deepLink.code) sessionStorage.setItem("pu-invite", deepLink.code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8));
+if (deepLink.code) {
+  sessionStorage.setItem("pu-invite", deepLink.code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8));
+  const from = (params.get("from") || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 20);
+  if (from) localStorage.setItem("pu-from", from); else localStorage.removeItem("pu-from");
+}
+if (deepLink.code || params.has("from")) history.replaceState(null, "", location.pathname + (deepLink.open ? `?open=${encodeURIComponent(deepLink.open)}${deepLink.id ? "&id=" + encodeURIComponent(deepLink.id) : ""}` : ""));
 
 const $view = document.getElementById("view");
-const $who = document.getElementById("who");
+const $top = document.getElementById("top");
 
 // ---------- tiny DOM helpers ----------
 function h(tag, attrs, ...kids) {
@@ -58,20 +70,60 @@ function h(tag, attrs, ...kids) {
   for (const k of kids.flat()) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(String(k)));
   return el;
 }
-function show(...nodes) { $view.replaceChildren(...nodes.filter((n) => n != null && n !== false)); }
+const ICONS = {
+  back: ["M19 12H5", "M12 19l-7-7 7-7"],
+  gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"],
+  mail: ["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M22 6l-10 7L2 6"],
+  share: ["M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8", "M16 6l-4-4-4 4", "M12 2v13"],
+  shield: ["M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"],
+  check: ["M20 6L9 17l-5-5"],
+  x: ["M18 6L6 18", "M6 6l12 12"],
+  heart: ["M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"],
+  phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M12 18h.01"],
+};
+function icon(name) {
+  const NS = "http://www.w3.org/2000/svg";
+  const s = document.createElementNS(NS, "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "i"); s.setAttribute("aria-hidden", "true");
+  for (const d of ICONS[name]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); s.append(p); }
+  return s;
+}
+function show(...nodes) { $view.replaceChildren(...nodes.filter((n) => n != null && n !== false)); window.scrollTo(0, 0); }
+function setTop({ back, title = "Promise U", logo = true, gear = false } = {}) {
+  $top.replaceChildren(...[
+    back ? h("button", { class: "icon back", "aria-label": "Back", onclick: back }, icon("back")) : null,
+    !back && logo ? h("img", { class: "logo", src: "icon.png", alt: "" }) : null,
+    title ? h("span", { text: title }) : null,
+    h("span", { class: "sp" }),
+    gear ? h("button", { class: "icon gear", "aria-label": "Settings", onclick: viewSettings }, icon("gear")) : null,
+  ].filter(Boolean));
+}
+const links = () => h("div", { class: "links" },
+  h("a", { href: "../terms.html", text: "Terms" }), " · ", h("a", { href: "../privacy.html", text: "Privacy" }), " · ",
+  h("a", { href: "mailto:promiseu.help@chekcheki.kr", text: "Contact" }));
+const initial = (s) => (Array.from(String(s || "?").trim())[0] || "?").toUpperCase();
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const time12 = (d) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const dayText = (d) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || "");
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) : (d || "");
 };
+function whenText(d) {
+  const t = new Date(d), now = new Date();
+  const days = Math.round((new Date(now.toDateString()) - new Date(t.toDateString())) / 86400000);
+  if (days === 0) return `Today ${time12(t)}`;
+  if (days === 1) return `Yesterday ${time12(t)}`;
+  return `${t.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time12(t)}`;
+}
 const minutesLeft = (until) => Math.max(0, Math.ceil((new Date(until).getTime() - Date.now()) / 60000));
+const errBox = (text) => h("div", { class: "err", role: "alert", text });
 
 function errorText(e) {
   const m = String((e && (e.message || e.error_description)) || e || "");
   if (/use_app/.test(m)) return "On Android, please answer in the Promise U app. You can still decline here.";
   if (/too_new/.test(m)) return "You can approve 24 hours after joining the group. You can still decline.";
   if (/same_phone/.test(m)) return "This account was used on the same phone as the person asking, so it can't approve. You can still decline.";
-  if (/already decided|not allowed/.test(m)) return "Someone has already answered this request.";
+  if (/already decided|not allowed/.test(m)) return "This request was already answered or is no longer open.";
   if (/expired|otp_expired/i.test(m)) return "This code has expired. Please request a new one.";
   if (/invalid.*(otp|token)|token.*invalid/i.test(m)) return "That code doesn't match. Please check it and try again.";
   if (/rate limit|too many/i.test(m)) return "Too many attempts. Please wait a minute and try again.";
@@ -90,124 +142,213 @@ let me = null;      // auth user
 let state = null;   // web_friend_state()
 let timer = null;
 let busy = false;
-const results = new Map(); // key -> {kind:"ok"|"err", text}
+let holding = false;
+let autoJoinTried = false;
+const results = new Map(); // key -> {kind:"ok"|"no"|"bad"|"err", t, d, at}
 
-// ---------- sign in ----------
+const fromName = () => localStorage.getItem("pu-from") || "";
+const others = () => (state && state.members || []).filter((m) => !m.is_me).map((m) => m.nickname || "A friend");
+/** "Alex" / "Alex and Blake" / "Alex, Blake and Casey"; falls back to the inviter's name from the link. */
+function groupNames(fallback) {
+  const o = others();
+  if (!o.length) return fromName() || fallback;
+  return o.length === 1 ? o[0] : `${o.slice(0, -1).join(", ")} and ${o[o.length - 1]}`;
+}
+
+// ---------- 1. sign in ----------
 function viewSignIn(prefill) {
-  const email = h("input", { type: "email", autocomplete: "email", inputmode: "email", placeholder: "you@example.com", value: prefill || "" });
+  stopTimer();
+  setTop({});
+  const invite = sessionStorage.getItem("pu-invite");
+  const from = invite ? fromName() : "";
+  const email = h("input", { class: "field", type: "email", autocomplete: "email", inputmode: "email", placeholder: "you@example.com", "aria-label": "Your email", value: prefill || "" });
   const msg = h("div");
-  const btn = h("button", { class: "primary full", text: "Email me a code" });
-  btn.onclick = async () => {
+  const btn = h("button", { class: "btn", text: "Email me a code" });
+  const send = async () => {
     const v = email.value.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { msg.replaceChildren(h("div", { class: "err", text: "Please enter a valid email address." })); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { msg.replaceChildren(errBox("Please enter a valid email address.")); return; }
     btn.disabled = true;
     const { error } = await sb.auth.signInWithOtp({ email: v, options: { shouldCreateUser: true } });
     btn.disabled = false;
-    if (error) { msg.replaceChildren(h("div", { class: "err", text: errorText(error) })); return; }
+    if (error) { msg.replaceChildren(errBox(errorText(error))); return; }
     viewCode(v);
   };
+  btn.onclick = send;
+  email.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
   show(
-    h("h1", { text: "Help a friend keep their promise" }),
-    h("p", { class: "muted", text: "Your friend uses Promise U to lock distracting apps. When they ask for a few minutes, you can approve or decline from here. No app needed." }),
-    h("label", { text: "Your email" }), email, btn, msg,
-    h("p", { class: "muted", text: "We'll send a 6-digit code. You'll only need it the first time on this device." }),
+    h("div", { class: "card" },
+      invite ? h("div", { class: "meta" }, h("span", { class: "av", text: initial(from || "?") }),
+        h("span", {}, from ? h("b", { text: from }) : "A friend", " invited you")) : null,
+      h("h1", { class: "sm", text: `Help ${from || "a friend"} keep a promise` }),
+      h("p", { class: "sub s", text: `When ${from || "a friend"} asks for a few minutes on a locked app, you approve or decline here.` }),
+      h("div", { class: "meta mt14" }, ...["Free", "·", "No app needed", invite ? "·" : null, invite ? `Group ${invite}` : null]
+        .filter(Boolean).map((t) => h("span", { text: t })))),
+    h("label", { class: "lbl", text: "Your email" }), email,
+    h("p", { class: "hint", text: "We'll send a 6-digit code. No password." }),
+    msg,
+    h("div", { class: "bottom" }, btn, links()),
   );
-  email.focus();
 }
 
+// ---------- 2. code ----------
 function viewCode(email) {
-  const code = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", class: "code", placeholder: "••••••" });
+  setTop({ back: () => viewSignIn(email), logo: false, title: "" });
+  const code = h("input", { class: "field codewide", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6", placeholder: "••••••", "aria-label": "6-digit code" });
   const msg = h("div");
-  const btn = h("button", { class: "primary full", text: "Sign in" });
+  const btn = h("button", { class: "btn", text: "Continue", disabled: true });
+  const resend = h("button", { class: "textbtn", disabled: true });
+  let left = RESEND_S, tick = null;
+  const runCountdown = () => {
+    left = RESEND_S; resend.disabled = true; clearInterval(tick);
+    const draw = () => { resend.textContent = left > 0 ? `Resend code in 0:${String(left).padStart(2, "0")}` : "Resend code"; resend.disabled = left > 0; };
+    draw();
+    tick = setInterval(() => { left -= 1; draw(); if (left <= 0 || !resend.isConnected) clearInterval(tick); }, 1000);
+  };
+  resend.onclick = async () => {
+    resend.disabled = true;
+    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+    msg.replaceChildren(error ? errBox(errorText(error)) : h("p", { class: "hint c", text: "We sent a new code." }));
+    runCountdown();
+  };
   const verify = async () => {
-    if (btn.disabled) return;
     const v = code.value.replace(/\D/g, "");
-    if (v.length !== 6) { msg.replaceChildren(h("div", { class: "err", text: "Please enter the 6-digit code." })); return; }
-    btn.disabled = true;
+    if (v.length !== 6 || busy) return;
+    busy = true; btn.disabled = true;
     const { error } = await sb.auth.verifyOtp({ email, token: v, type: "email" });
-    btn.disabled = false;
-    if (error) { msg.replaceChildren(h("div", { class: "err", text: errorText(error) })); return; }
+    busy = false;
+    if (error) { btn.disabled = false; msg.replaceChildren(errBox(errorText(error))); return; }
+    clearInterval(tick);
     await boot();
   };
   btn.onclick = verify;
-  code.addEventListener("input", () => { if (code.value.replace(/\D/g, "").length === 6) verify(); });
+  code.addEventListener("input", () => {
+    const v = code.value.replace(/\D/g, "").slice(0, 6);
+    if (code.value !== v) code.value = v;
+    btn.disabled = v.length !== 6;
+    if (v.length === 6) verify();
+  });
   show(
     h("h1", { text: "Check your email" }),
-    h("p", { class: "muted" }, "We sent a 6-digit code to ", h("b", { text: email }), ". It may take a minute, and it may land in spam."),
-    h("label", { text: "Code" }), code, btn, msg,
-    h("button", { class: "quiet", text: "Use a different email", onclick: () => viewSignIn(email) }),
+    h("p", { class: "sub", text: "Enter the 6-digit code we sent to" }),
+    h("div", { class: "emailchip" }, h("span", { text: email }), h("button", { text: "Change", onclick: () => viewSignIn(email) })),
+    code,
+    h("p", { class: "hint c", text: IS_IOS ? "Tip: tap the code above your keyboard to fill it in." : "It may take a minute, and it may land in spam." }),
+    msg,
+    h("div", { class: "bottom" }, btn, h("div", { class: "links" }, resend)),
   );
+  runCountdown();
   code.focus();
 }
 
 // ---------- first-time setup ----------
 function viewSetup() {
-  const name = h("input", { type: "text", maxlength: "20", autocomplete: "nickname", placeholder: "How your friends know you", value: state.nickname || "" });
+  stopTimer();
+  setTop({});
+  const from = fromName();
+  const name = h("input", { class: "field", type: "text", maxlength: "20", autocomplete: "nickname", placeholder: "How your friends know you", "aria-label": "Your name", value: state.nickname || "" });
   const agree = h("input", { type: "checkbox" });
   const msg = h("div");
-  const btn = h("button", { class: "primary full", text: "Continue" });
+  const btn = h("button", { class: "btn", text: "Continue" });
   btn.onclick = async () => {
     const n = name.value.trim();
-    if (!state.nickname && (n.length < 2 || n.length > 20)) { msg.replaceChildren(h("div", { class: "err", text: "Please use 2 to 20 characters for your name." })); return; }
-    if (!agree.checked) { msg.replaceChildren(h("div", { class: "err", text: "Please confirm to continue." })); return; }
+    if (!state.nickname && (n.length < 2 || n.length > 20)) { msg.replaceChildren(errBox("Please use 2 to 20 characters for your name.")); return; }
+    if (!agree.checked) { msg.replaceChildren(errBox("Please confirm to continue.")); return; }
     btn.disabled = true;
     try { state = await rpc("start_web_friend", { nick: n, terms_version: TERMS_VERSION }); await render(); }
-    catch (e) { msg.replaceChildren(h("div", { class: "err", text: errorText(e) })); btn.disabled = false; }
+    catch (e) { msg.replaceChildren(errBox(errorText(e))); btn.disabled = false; }
   };
   show(
     h("h1", { text: "Welcome" }),
-    h("p", { class: "muted", text: "Just two things before you join your friend's group." }),
-    state.nickname ? null : h("label", { text: "Your name" }), state.nickname ? null : name,
+    h("p", { class: "sub", text: `Just two things before you join ${from ? from + "'s" : "your friend's"} group.` }),
+    state.nickname ? null : h("label", { class: "lbl", text: "Your name" }), state.nickname ? null : name,
+    state.nickname ? null : h("p", { class: "hint", text: "Your group sees this name." }),
     h("label", { class: "check" }, agree, h("span", {},
       "I am 13 or older, and I agree to the ", h("a", { href: "../terms.html", target: "_blank", rel: "noopener", text: "Terms of Use" }),
       " and ", h("a", { href: "../privacy.html", target: "_blank", rel: "noopener", text: "Privacy Policy" }), ".")),
-    btn, msg,
+    msg,
+    h("div", { class: "bottom" }, btn),
   );
 }
 
 // ---------- join ----------
-function viewJoin() {
-  const code = h("input", { type: "text", maxlength: "8", autocapitalize: "characters", autocomplete: "off", class: "code", placeholder: "ABCD1234", value: sessionStorage.getItem("pu-invite") || "" });
-  const msg = h("div");
-  const btn = h("button", { class: "primary full", text: "Join the group" });
+const JOIN_ERRORS = {
+  invalid: "That invite code doesn't match a group. Please check it with your friend.",
+  too_many: "Too many tries. Please wait a while and try again.",
+  full: "This group is full.",
+  needs_together: "This group needs an active Together plan before a friend can join. Please ask your friend to check the app.",
+  cooldown: "You left a group recently. You can join a group again 24 hours after leaving.",
+};
+async function joinWith(v) {
+  const r = await rpc("join_group", { code: v });
+  if (JOIN_ERRORS[r]) throw new Error("join:" + r);
+  sessionStorage.removeItem("pu-invite");
+}
+function viewJoin(errorMsg) {
+  stopTimer();
+  setTop({ gear: true });
+  const saved = sessionStorage.getItem("pu-invite") || "";
+  // Came from an invite link: join right away (the person already chose to help on the first screen)
+  if (saved.length === 8 && !autoJoinTried && !errorMsg) {
+    autoJoinTried = true;
+    show(h("p", { class: "hint", text: "Joining…" }));
+    joinWith(saved).then(refresh, (e) => viewJoin(joinErrorText(e)));
+    return;
+  }
+  const code = h("input", { class: "field invite", type: "text", maxlength: "8", autocapitalize: "characters", autocomplete: "off", placeholder: "ABCD1234", "aria-label": "Invite code", value: saved });
+  const msg = h("div", {}, errorMsg ? errBox(errorMsg) : null);
+  const btn = h("button", { class: "btn", text: "Join group" });
   btn.onclick = async () => {
     const v = code.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (v.length !== 8) { msg.replaceChildren(h("div", { class: "err", text: "Invite codes have 8 letters and numbers." })); return; }
+    if (v.length !== 8) { msg.replaceChildren(errBox("Invite codes have 8 letters and numbers.")); return; }
     btn.disabled = true;
-    try {
-      const r = await rpc("join_group", { code: v });
-      const text = {
-        pending: null,
-        invalid: "That invite code doesn't match a group. Please check it with your friend.",
-        too_many: "Too many tries. Please wait a while and try again.",
-        full: "This group is full.",
-        needs_together: "This group needs an active Together plan before a friend can join. Please ask your friend to check the app.",
-        cooldown: "You left a group recently. You can join a group again 24 hours after leaving.",
-        already_in_group: null,
-      }[r];
-      if (text) { msg.replaceChildren(h("div", { class: "err", text })); btn.disabled = false; return; }
-      sessionStorage.removeItem("pu-invite");
-      await refresh();
-    } catch (e) { msg.replaceChildren(h("div", { class: "err", text: errorText(e) })); btn.disabled = false; }
+    try { await joinWith(v); await refresh(); }
+    catch (e) { msg.replaceChildren(errBox(joinErrorText(e))); btn.disabled = false; }
   };
   show(
     h("h1", { text: "Join your friend's group" }),
-    h("p", { class: "muted", text: "Enter the 8-character invite code your friend shared with you." }),
-    h("label", { text: "Invite code" }), code, btn, msg,
-    settingsCard(),
+    h("p", { class: "sub", text: "Enter the 8-character invite code your friend shared with you." }),
+    h("label", { class: "lbl", text: "Invite code" }), code, msg,
+    h("div", { class: "bottom" }, btn),
   );
 }
+function joinErrorText(e) {
+  const m = /^join:(\w+)$/.exec(String(e && e.message || ""));
+  return m ? JOIN_ERRORS[m[1]] : errorText(e);
+}
 
-function viewWaiting() {
+// ---------- 3. waiting (join sent, or accepted but inside the first 24 hours) ----------
+function a2hsRow() {
+  if (!SHOW_A2HS) return null;
+  const how = h("div", { class: "howto hidden", text: "In Safari, tap Share, then Add to Home Screen. Requests open in one tap and you stay signed in." });
+  const row = h("button", { class: "mini", "aria-expanded": "false" }, h("span", { class: "ico" }, icon("share")), h("span", { text: "Add to Home Screen" }), h("span", { class: "go", text: "›" }));
+  row.onclick = () => { const open = how.classList.toggle("hidden"); row.setAttribute("aria-expanded", String(!open)); };
+  return h("div", {}, row, how);
+}
+function stepper(done) {
+  const dot = (i) => h("div", { class: "s " + (i < done ? "d" : i === done ? "" : "o") }, i < done ? icon("check") : null);
+  const line = (i) => h("div", { class: "l" + (i < done ? "" : " o") });
+  return h("div", {}, h("div", { class: "steps", "aria-hidden": "true" }, dot(0), line(1), dot(1), line(2), dot(2)),
+    h("div", { class: "slab" }, h("span", { text: "Joined" }), h("span", { text: "Accepted" }), h("span", { text: "Ready" })),
+    h("p", { class: "hidden", text: done >= 2 ? "Step 2 of 3: accepted." : "Step 1 of 3: joined." }));
+}
+function viewWaiting(accepted) {
+  setTop({ gear: true });
+  const friend = groupNames("");
+  const mailRow = state.mail_requests
+    ? h("div", { class: "mini" }, h("span", { class: "ico" }, icon("mail")), h("span", { text: accepted ? `We'll email you when ${friend || "a friend"} asks.` : "We'll email you when it's your turn." }))
+    : h("button", { class: "mini", onclick: viewSettings }, h("span", { class: "ico" }, icon("mail")), h("span", { text: "Turn on email to hear when it's your turn." }), h("span", { class: "go", text: "›" }));
   show(
-    h("h1", { text: "Waiting for your friend" }),
-    h("p", { class: "muted", text: "Your request to join has been sent. Once someone in the group accepts it, their requests will appear here." }),
-    h("button", { class: "secondary full", text: "Check again", onclick: refresh }),
-    settingsCard(),
+    h("div", { class: "c mt30" }, h("span", { class: "chip" }, friend ? h("span", { class: "av", text: initial(friend) }) : null, friend ? `Group with ${friend}` : "Join request sent")),
+    h("h1", { class: "c mt14", text: accepted ? "Almost ready" : `Waiting for ${friend || "your friend"}` }),
+    stepper(accepted ? 2 : 1),
+    h("p", { class: "sub c mt22" }, ...(accepted
+      ? ["You can approve 24 hours after joining.", h("br"), "You can decline requests now."]
+      : [`${friend || "Your friend"} accepts you in the app.`, h("br"), "You can approve 24 hours after that."])),
+    h("div", { class: "mt26" }, mailRow, a2hsRow()),
   );
 }
 
-// ---------- pending requests ----------
+// ---------- 4/5. requests ----------
 async function loadPending() {
   const since = new Date(Date.now() - 30 * 60000).toISOString();
   const [u, c, cheat, goal, rem, hist] = await Promise.all([
@@ -244,235 +385,319 @@ function changeText(kind, value) {
   return `unblock ${appName(value)}`;
 }
 
-/** One request card. approve() must resolve to a success message; decline() likewise. */
-function requestCard({ key, title, reason, until, total, extra, approveLabel, confirmText, approve, decline }) {
-  const card = h("div", { class: "card" + (deepLink.id && key.endsWith(":" + deepLink.id) ? " hl" : "") });
-  card.dataset.key = key;
-  const done = results.get(key);
-  card.append(h("div", { class: "title", text: title }));
-  if (done && done.kind === "ok") { card.append(h("div", { class: "ok", text: done.text })); return card; }
-  if (reason) card.append(h("div", { class: "reason", text: `“${reason}”` }));
-  if (until) {
-    const left = minutesLeft(until);
-    const pct = total ? Math.max(0, Math.min(100, (left / total) * 100)) : 100;
-    card.append(h("div", { class: "bar" }, h("i", { width: `${pct}%` })),
-      h("div", { class: "muted", text: left > 0 ? `Expires in ${left} min` : "Expiring now" }));
-  }
-  const msg = h("div");
-  if (done) msg.append(h("div", { class: "err", text: done.text }));
-  const canApprove = !IS_ANDROID && state.can_approve;
-  if (extra) card.append(extra);
-  const row = h("div", { class: "row" });
+/** Press and hold to approve (same 1.5 s gesture as the app). A tap alone does nothing. */
+function holdButton(label, onDone) {
+  const fill = h("i");
+  const btn = h("button", { class: "hold", type: "button", "aria-label": `${label}. Press and hold.` }, fill, h("span", { text: label }));
+  let start = 0, raf = 0, done = false;
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; holding = false; if (!done) fill.style.width = "0%"; };
+  const tick = (t) => {
+    const p = Math.min(1, (t - start) / HOLD_MS);
+    fill.style.width = `${p * 100}%`;
+    if (p < 1) { raf = requestAnimationFrame(tick); return; }
+    done = true; stop();
+    if (navigator.vibrate) navigator.vibrate(15);
+    onDone();
+  };
+  const begin = (e) => {
+    if (btn.disabled || raf || done || busy) return;
+    e.preventDefault(); holding = true; start = performance.now(); raf = requestAnimationFrame(tick);
+  };
+  btn.addEventListener("pointerdown", (e) => { if (e.button === 0) { try { btn.setPointerCapture(e.pointerId); } catch (_) {} begin(e); } });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(ev, stop);
+  btn.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) begin(e); });
+  btn.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") stop(); });
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+  btn.addEventListener("click", (e) => e.preventDefault());
+  return btn;
+}
+
+/** One request. approve()/decline() resolve to {kind, t, d} for the result card. */
+function requestBlock(r) {
+  const block = h("div", { class: "req" + (deepLink.id && r.key.endsWith(":" + deepLink.id) ? " hl" : "") });
+  block.dataset.key = r.key;
+  const done = results.get(r.key);
   const run = async (fn) => {
     if (busy) return;
-    busy = true; row.querySelectorAll("button").forEach((b) => (b.disabled = true));
-    try { results.set(key, { kind: "ok", text: await fn(), title, at: Date.now() }); }
-    catch (e) { results.set(key, { kind: "err", text: errorText(e), title, at: Date.now() }); }
+    busy = true; block.querySelectorAll("button, input").forEach((b) => (b.disabled = true));
+    try { results.set(r.key, { ...(await fn()), at: Date.now() }); }
+    catch (e) { results.set(r.key, { kind: "err", t: r.title, d: errorText(e), at: Date.now() }); }
     busy = false;
     await refresh();
   };
-  const declineBtn = h("button", { class: "secondary", text: "Decline", onclick: () => run(decline) });
-  const approveBtn = h("button", { class: "primary", text: approveLabel || "Approve" });
-  approveBtn.onclick = () => {
-    // One clear confirm step instead of a hold gesture; nothing is cancelled silently.
-    row.replaceChildren(
-      h("button", { class: "quiet", text: "Back", onclick: () => row.replaceChildren(declineBtn, approveBtn) }),
-      h("button", { class: "primary", text: "Yes, approve", onclick: () => run(approve) }),
-    );
-    msg.replaceChildren(h("div", { class: "note", text: confirmText }));
-  };
-  row.append(declineBtn);
-  if (canApprove) row.append(approveBtn);
-  card.append(row, msg);
-  if (!IS_ANDROID && !state.can_approve) card.append(h("p", { class: "muted mt", text: "You can approve 24 hours after joining the group. You can decline now." }));
-  return card;
+  const canApprove = !IS_ANDROID && state.can_approve;
+  const rq = h("div", { class: "rq" },
+    r.reason ? h("div", { class: "reason", text: `“${r.reason}”` }) : null,
+    r.note || null,
+    r.vote ? h("p", { class: "vote", text: r.vote }) : null);
+  if (r.until) {
+    const left = minutesLeft(r.until);
+    const pct = Math.max(0, Math.min(100, (left / (r.total || 30)) * 100));
+    rq.append(h("div", { class: "trow" }, h("span", { text: "Answer before it expires" }), h("b", { text: left > 0 ? `${left} min left` : "Expiring now" })),
+      h("div", { class: "bar" }, h("i", { width: `${pct}%` })));
+  }
+  block.append(...[
+    h("div", { class: "appic", "aria-hidden": "true" }, r.tile, h("span", { class: "av", text: initial(r.who) })),
+    h("h1", { class: "c mt14", text: r.title }),
+    h("p", { class: "sub s c", text: r.sub }),
+    rq.childElementCount ? rq : null,
+    done && done.kind === "err" ? errBox(done.d) : null,
+    canApprove ? holdButton(r.holdLabel, () => run(r.approve)) : null,
+    h("button", { class: "btn ghost", text: "Decline", onclick: () => run(r.decline) }),
+    h("p", { class: "hint c", text: canApprove ? "Hold for 1.5 seconds to approve."
+      : IS_ANDROID ? "On Android, approve in the Promise U app."
+      : "You can approve 24 hours after joining the group. You can decline now." }),
+  ].filter(Boolean));
+  return block;
 }
 
-function pendingCards(p) {
-  const cards = [];
+const EXPIRED = { kind: "no", t: "Expired", d: "This request expired before it was answered." };
+
+function pendingBlocks(p) {
+  const out = [];
   for (const r of p.unlock) {
     const who = nick(r.requester_id), app = appName(r.target_package);
-    const until = new Date(new Date(r.requested_at).getTime() + 30 * 60000);
-    const cheer = h("input", { type: "text", maxlength: "100", placeholder: "Add a note (optional)" });
-    cards.push(requestCard({
-      key: "unlock:" + r.id, title: `${who} asked for ${r.duration_minutes} min of ${app}`, reason: r.reason, until, total: 30,
-      extra: h("div", {}, h("label", { text: "A word for " + who }), cheer),
-      confirmText: `Approve ${r.duration_minutes} min of ${app} for ${who}?`,
+    const note = h("input", { type: "text", maxlength: "100", placeholder: "Add a note (optional)", "aria-label": `A note for ${who}` });
+    const msg = () => note.value.trim() || null;
+    out.push(requestBlock({
+      key: "unlock:" + r.id, who, tile: initial(app), title: `${who} wants ${r.duration_minutes} min`,
+      sub: `on ${app} · asked ${time12(r.requested_at)}`, reason: r.reason,
+      note: h("label", { class: "notewrap" }, icon("heart"), note),
+      until: new Date(new Date(r.requested_at).getTime() + 30 * 60000), total: 30,
+      holdLabel: `✋ Hold to allow ${r.duration_minutes} min`,
       approve: async () => {
-        const res = await rpc("decide_unlock_request", { request_id: r.id, approve: true, message: cheer.value.trim() || null });
-        if (res === "expired") return "This request expired before it was answered.";
-        const end = new Date(Date.now() + r.duration_minutes * 60000);
-        return `Approved · ${who} can use ${app} until ${time12(end)}`;
+        const res = await rpc("decide_unlock_request", { request_id: r.id, approve: true, message: msg() });
+        if (res === "expired") return EXPIRED;
+        return { kind: "ok", t: "Approved", d: `${who} can use ${app} until ${time12(Date.now() + r.duration_minutes * 60000)}.` };
       },
       decline: async () => {
-        const res = await rpc("decide_unlock_request", { request_id: r.id, approve: false, message: cheer.value.trim() || null });
-        return res === "expired" ? "This request expired before it was answered." : `Declined · ${who} will hold off for now`;
+        const res = await rpc("decide_unlock_request", { request_id: r.id, approve: false, message: msg() });
+        return res === "expired" ? EXPIRED : { kind: "no", t: "Declined", d: `${who} will hold off on ${app} for now.` };
       },
     }));
   }
   for (const c of p.change) {
-    const who = nick(c.requester_id);
-    const until = new Date(new Date(c.requested_at).getTime() + 30 * 60000);
-    cards.push(requestCard({
-      key: "change:" + c.id, title: `${who} would like to ${changeText(c.kind, c.value)}`, reason: c.reason, until, total: 30,
-      confirmText: `Allow ${who} to ${changeText(c.kind, c.value)}?`,
+    const who = nick(c.requester_id), what = changeText(c.kind, c.value);
+    out.push(requestBlock({
+      key: "change:" + c.id, who, tile: c.kind === "RAISE_DAILY_LIMIT" ? "+" : initial(appName(c.value)),
+      title: `${who} wants a change`, sub: `${cap(what)} · asked ${time12(c.requested_at)}`, reason: c.reason,
+      until: new Date(new Date(c.requested_at).getTime() + 30 * 60000), total: 30,
+      holdLabel: "✋ Hold to allow",
       approve: async () => (await rpc("decide_change_request", { change_id: c.id, approve: true })) === "expired"
-        ? "This request expired before it was answered." : `Approved at ${time12(new Date())}`,
+        ? EXPIRED : { kind: "ok", t: "Approved", d: `${who} can ${what}.` },
       decline: async () => (await rpc("decide_change_request", { change_id: c.id, approve: false })) === "expired"
-        ? "This request expired before it was answered." : `Declined at ${time12(new Date())}`,
+        ? EXPIRED : { kind: "no", t: "Declined", d: `${who} will keep things as they are.` },
     }));
   }
   for (const a of p.cheat) {
-    cards.push(requestCard({
-      key: "cheat:" + a.id, title: `${a.nickname || nick(a.user_id)} would like ${dayText(a.day)} off as a Cheat Day`,
-      extra: h("p", { class: "muted", text: "Everyone in the group needs to agree." }),
-      approveLabel: "Agree", confirmText: `Agree to a Cheat Day on ${dayText(a.day)}?`,
-      approve: async () => { const r = await rpc("vote_cheat_day", { cheat: a.id, agree: true }); return r === "approved" ? "Agreed · the Cheat Day is set" : r === "too_new" ? errorText("too_new") : "Agreed · waiting for the others"; },
-      decline: async () => { await rpc("vote_cheat_day", { cheat: a.id, agree: false }); return "Declined"; },
+    const who = a.nickname || nick(a.user_id);
+    out.push(requestBlock({
+      key: "cheat:" + a.id, who, tile: "★", title: `${who} wants a Cheat Day`, sub: `${dayText(a.day)} off`,
+      vote: "Everyone in the group needs to agree.", holdLabel: "✋ Hold to agree",
+      approve: async () => {
+        const r = await rpc("vote_cheat_day", { cheat: a.id, agree: true });
+        if (r === "too_new") throw new Error("too_new");
+        return { kind: "ok", t: "Agreed", d: r === "approved" ? "The Cheat Day is set." : "Waiting for the others." };
+      },
+      decline: async () => { await rpc("vote_cheat_day", { cheat: a.id, agree: false }); return { kind: "no", t: "Declined", d: `No Cheat Day on ${dayText(a.day)}.` }; },
     }));
   }
   if (p.goal) {
-    const g = p.goal;
-    cards.push(requestCard({
-      key: "goal:" + g.id, title: `${nick(g.proposed_by)} proposed a group goal: ${g.target_days} days in a row for “${g.reward}”`,
-      extra: h("p", { class: "muted", text: "Everyone in the group needs to agree." }),
-      approveLabel: "Agree", confirmText: "Agree to this group goal?",
-      approve: async () => { await rpc("vote_goal", { goal: g.id, agree: true }); return "Agreed"; },
-      decline: async () => { await rpc("vote_goal", { goal: g.id, agree: false }); return "Declined"; },
+    const g = p.goal, who = nick(g.proposed_by);
+    out.push(requestBlock({
+      key: "goal:" + g.id, who, tile: "◎", title: `${who} proposed a goal`, sub: `${g.target_days} days in a row for “${g.reward}”`,
+      vote: "Everyone in the group needs to agree.", holdLabel: "✋ Hold to agree",
+      approve: async () => { await rpc("vote_goal", { goal: g.id, agree: true }); return { kind: "ok", t: "Agreed", d: "Thanks for backing the group goal." }; },
+      decline: async () => { await rpc("vote_goal", { goal: g.id, agree: false }); return { kind: "no", t: "Declined", d: "The goal won't start." }; },
     }));
   }
   for (const r of p.removals) {
-    cards.push(requestCard({
-      key: "removal:" + r.id, title: `${nick(r.proposed_by)} suggested removing ${nick(r.target)} from the group`,
-      extra: h("p", { class: "muted", text: "One more member needs to agree." }),
-      approveLabel: "Agree", confirmText: `Agree to remove ${nick(r.target)}?`,
-      approve: async () => { await rpc("respond_removal", { removal_id: r.id, agree: true }); return "Agreed"; },
-      decline: async () => { await rpc("respond_removal", { removal_id: r.id, agree: false }); return "Declined"; },
+    const who = nick(r.proposed_by), target = nick(r.target);
+    out.push(requestBlock({
+      key: "removal:" + r.id, who, tile: initial(target), title: `Remove ${target}?`, sub: `${who} suggested it`,
+      vote: "One more member needs to agree.", holdLabel: "✋ Hold to agree",
+      approve: async () => { await rpc("respond_removal", { removal_id: r.id, agree: true }); return { kind: "ok", t: "Agreed", d: `${target} will be removed from the group.` }; },
+      decline: async () => { await rpc("respond_removal", { removal_id: r.id, agree: false }); return { kind: "no", t: "Declined", d: `${target} stays in the group.` }; },
     }));
   }
-  return cards;
+  return out;
 }
 
+function resultCard(v) {
+  const kind = v.kind === "err" ? "bad" : v.kind;
+  return h("div", { class: "ok " + (kind === "ok" ? "" : kind), role: "status" },
+    h("span", { class: "dot" }, icon(kind === "ok" ? "check" : "x")),
+    h("div", {}, h("div", { class: "t", text: v.t }), h("div", { class: "d", text: v.d })));
+}
+
+const STATUS_PILL = { APPROVED: ["g", "Approved"], REJECTED: ["r", "Declined"], EXPIRED: ["n", "Expired"], CANCELLED: ["n", "Cancelled"], PENDING: ["b", "Waiting"] };
 function historyCard(items) {
   if (!items.length) return null;
-  return h("div", { class: "card" }, ...items.map((x) => {
-    const who = x.requester_nickname || "A friend";
-    const what = x.type === "UNLOCK" ? `${x.duration_minutes} min of ${appName(x.target_package)}` : changeText(x.change_kind, x.value);
-    const st = { APPROVED: "approved", REJECTED: "declined", EXPIRED: "expired", PENDING: "waiting", CANCELLED: "cancelled" }[x.status] || String(x.status || "").toLowerCase();
-    const by = x.decided_by_nickname && (x.status === "APPROVED" || x.status === "REJECTED")
-      ? ` by ${x.decided_by_nickname}${DEVICE_LABEL[x.decided_device] ? " " + DEVICE_LABEL[x.decided_device] : ""}` : "";
-    return h("div", { class: "hist" }, h("div", { text: `${who}: ${what}` }),
-      h("div", { class: "muted", text: `${st}${by} · ${time12(x.requested_at)}, ${new Date(x.requested_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` }));
-  }));
+  const many = others().length > 1;
+  return h("div", {}, h("div", { class: "sec", text: "Recent" }), h("div", { class: "card list" }, ...items.map((x) => {
+    const what = x.type === "UNLOCK" ? `${x.duration_minutes} min of ${appName(x.target_package)}` : cap(changeText(x.change_kind, x.value));
+    const [pc, pt] = STATUS_PILL[x.status] || ["n", cap(String(x.status || "").toLowerCase())];
+    const decided = x.status === "APPROVED" || x.status === "REJECTED";
+    const dev = DEVICE_LABEL[x.decided_device] || "";
+    const by = !decided ? null : x.decided_by === me.id ? h("b", { text: `You ${dev}`.trim() }) : `${x.decided_by_nickname || "A friend"} ${dev}`.trim();
+    return h("div", { class: "row" },
+      h("div", { class: "m" }, many ? `${x.requester_nickname || "A friend"} · ${what}` : what,
+        h("small", {}, whenText(x.requested_at), by ? " · " : null, by)),
+      h("span", { class: "pill " + pc, text: pt }));
+  })));
 }
 
-// ---------- settings ----------
-function settingsCard() {
-  const box = h("div", { class: "card", id: "settings" });
-  const toggle = (label, on, fn) => {
-    const cb = h("input", { type: "checkbox" }); cb.checked = !!on;
-    cb.onchange = async () => { cb.disabled = true; try { state = await fn(cb.checked); } catch (e) { cb.checked = !cb.checked; alertBox(errorText(e)); } cb.disabled = false; };
-    return h("label", { class: "toggle" }, h("span", { text: label }), cb);
-  };
-  box.append(
-    toggle("Email me when a friend asks", state.mail_requests, (v) => rpc("set_mail_prefs", { requests: v, weekly: state.mail_weekly })),
-    toggle("Weekly summary email", state.mail_weekly, (v) => rpc("set_mail_prefs", { requests: state.mail_requests, weekly: v })),
-    toggle("Tell me when the iPhone app is available", state.iphone_notify, (v) => rpc("set_iphone_notify", { turn_on: v })),
+async function viewHome() {
+  let p;
+  try { p = await loadPending(); }
+  catch (e) { return viewError(e); }
+  const blocks = pendingBlocks(p);
+  const pendingKeys = new Set(blocks.map((b) => b.dataset.key));
+  // Answers given here stay visible for 10 minutes after the request leaves the waiting list
+  for (const [k, v] of results) if (Date.now() - v.at >= 10 * 60000) results.delete(k);
+  const answered = [...results].filter(([k]) => !pendingKeys.has(k)).map(([, v]) => resultCard(v));
+  // Inside the first 24 hours with nothing to decline: show the stepper instead of an empty list
+  if (!state.can_approve && !blocks.length && !answered.length && !IS_ANDROID) return viewWaiting(true);
+  setTop({ title: "Requests", gear: true });
+  const friend = groupNames("a friend");
+  show(
+    IS_ANDROID ? h("a", { class: "mini", href: PLAY_URL, rel: "noopener" }, h("span", { class: "ico" }, icon("phone")),
+      h("span", { text: "On Android, approve in the Promise U app. Get it on Google Play." }), h("span", { class: "go", text: "›" })) : null,
+    ...answered,
+    ...(blocks.length ? blocks : [h("div", { class: "empty" }, h("div", { class: "ic" }, icon("shield")),
+      h("div", { class: "t", text: "No requests right now" }),
+      h("p", { class: "hint", text: state.mail_requests ? `We'll email you when ${friend} asks.` : `Requests show up here when ${friend} asks.` }))]),
+    historyCard(p.history),
   );
-  if (IS_IOS && !STANDALONE) box.append(h("p", { class: "muted mt", text: "Tip: tap Share, then Add to Home Screen, to open requests in one tap and stay signed in." }));
-  const actions = h("div", { class: "row" });
-  actions.append(h("button", { class: "quiet", text: "Sign out", onclick: async () => { await sb.auth.signOut(); location.replace(location.pathname); } }));
-  if (state.member_status) actions.append(h("button", { class: "quiet", text: state.member_status === "ACTIVE" ? "Leave group" : "Cancel request", onclick: confirmLeave }));
-  actions.append(h("button", { class: "quiet", text: "Delete account", onclick: confirmDelete }));
-  box.append(actions);
-  return h("div", {}, h("h2", { text: "Settings" }), box);
 }
 
-function alertBox(text) { $view.prepend(h("div", { class: "err", text })); window.scrollTo(0, 0); }
+// ---------- 6. settings ----------
+function viewSettings() {
+  stopTimer();
+  setTop({ back: render, title: "Settings" });
+  const sw = (on, fn, label) => {
+    const b = h("button", { class: "switch", role: "switch", "aria-checked": String(!!on), "aria-label": label });
+    b.onclick = async () => {
+      b.disabled = true;
+      try { state = await fn(b.getAttribute("aria-checked") !== "true"); b.setAttribute("aria-checked", String(b.getAttribute("aria-checked") !== "true")); }
+      catch (e) { msg.replaceChildren(errBox(errorText(e))); }
+      b.disabled = false;
+    };
+    return b;
+  };
+  const toggleRow = (title, small, on, fn) => h("div", { class: "row" }, h("div", { class: "m" }, title, small ? h("small", { text: small }) : null), sw(on, fn, title));
+  const msg = h("div");
+  const friend = groupNames("");
+  const group = state.member_status === "ACTIVE" ? (friend ? `Group with ${friend}` : "In a group")
+    : state.member_status ? "Join request sent" : "Not in a group yet";
+  const how = h("div", { class: "howto hidden", text: "In Safari, tap Share, then Add to Home Screen. Requests open in one tap and you stay signed in." });
+  const a2hs = SHOW_A2HS ? h("button", { class: "row", "aria-expanded": "false" }, h("span", { class: "m", text: "Add to Home Screen" }), h("span", { class: "go", text: "›" })) : null;
+  if (a2hs) a2hs.onclick = () => { const closed = how.classList.toggle("hidden"); a2hs.setAttribute("aria-expanded", String(!closed)); };
+  show(
+    h("div", { class: "card profile" }, h("span", { class: "av me", text: initial(state.nickname) }),
+      h("div", { class: "m" }, h("div", { class: "n", text: state.nickname || "" }), h("p", { class: "hint", text: `${(me && me.email) || ""} · ${group}` }))),
+    h("div", { class: "sec", text: "Email me" }),
+    h("div", { class: "card list" },
+      toggleRow("When a friend asks", null, state.mail_requests, (v) => rpc("set_mail_prefs", { requests: v, weekly: state.mail_weekly })),
+      toggleRow("Weekly summary", "Mondays, how the group did", state.mail_weekly, (v) => rpc("set_mail_prefs", { requests: state.mail_requests, weekly: v })),
+      toggleRow("When the iPhone app is ready", null, state.iphone_notify, (v) => rpc("set_iphone_notify", { turn_on: v }))),
+    msg,
+    h("div", { class: "sec", text: "Account" }),
+    h("div", { class: "card list" }, a2hs,
+      h("button", { class: "row", text: "Sign out", onclick: async () => { await sb.auth.signOut(); location.replace("./"); } }),
+      state.member_status ? h("button", { class: "row", text: state.member_status === "ACTIVE" ? "Leave group" : "Cancel join request", onclick: confirmLeave }) : null,
+      h("button", { class: "row red", text: "Delete account", onclick: confirmDelete })),
+    a2hs ? how : null,
+    h("div", { class: "bottom" }, links()),
+  );
+}
 
 function confirmLeave() {
   stopTimer();
+  setTop({ back: viewSettings, title: "" });
+  const msg = h("div");
+  const leave = h("button", { class: "btn danger", text: state.member_status === "ACTIVE" ? "Leave group" : "Cancel request" });
+  leave.onclick = async () => {
+    leave.disabled = true;
+    try { await rpc("leave_group"); await refresh(); } catch (e) { msg.replaceChildren(errBox(errorText(e))); leave.disabled = false; }
+  };
   show(
     h("h1", { text: state.member_status === "ACTIVE" ? "Leave this group?" : "Cancel your join request?" }),
-    h("p", { class: "muted", text: "Your friends will no longer be able to send you requests. You can join a group again 24 hours after leaving." }),
-    h("div", { class: "row" },
-      h("button", { class: "secondary", text: "Keep", onclick: render }),
-      h("button", { class: "danger", text: "Leave", onclick: async (ev) => { ev.target.disabled = true; try { await rpc("leave_group"); } catch (e) { alertBox(errorText(e)); } await refresh(); } })),
+    h("p", { class: "sub", text: "Your friends will no longer be able to send you requests. You can join a group again 24 hours after leaving." }),
+    msg,
+    h("div", { class: "bottom" },
+      leave,
+      h("button", { class: "btn ghost", text: "Keep", onclick: viewSettings })),
   );
 }
 
 function confirmDelete() {
   stopTimer();
-  const typed = h("input", { type: "text", placeholder: "DELETE", autocapitalize: "characters" });
-  const btn = h("button", { class: "danger full", text: "Delete my account" });
+  setTop({ back: viewSettings, title: "" });
+  const typed = h("input", { class: "field", type: "text", placeholder: "DELETE", autocapitalize: "characters", "aria-label": "Type DELETE to confirm" });
+  const msg = h("div");
+  const btn = h("button", { class: "btn danger", text: "Delete my account" });
   btn.onclick = async () => {
-    if (typed.value.trim().toUpperCase() !== "DELETE") { alertBox("Please type DELETE to confirm."); return; }
+    if (typed.value.trim().toUpperCase() !== "DELETE") { msg.replaceChildren(errBox("Please type DELETE to confirm.")); return; }
     btn.disabled = true;
-    try { await rpc("delete_my_account"); await sb.auth.signOut().catch(() => {}); show(h("h1", { text: "Your account was deleted" }), h("p", { class: "muted", text: "Thank you for supporting your friend." })); }
-    catch (e) { alertBox(errorText(e)); btn.disabled = false; }
+    try {
+      await rpc("delete_my_account"); await sb.auth.signOut().catch(() => {});
+      setTop({});
+      show(h("h1", { class: "mt30", text: "Your account was deleted" }), h("p", { class: "sub", text: "Thank you for supporting your friend." }));
+    } catch (e) { msg.replaceChildren(errBox(errorText(e))); btn.disabled = false; }
   };
   show(
     h("h1", { text: "Delete your account?" }),
-    h("p", { class: "muted", text: "This removes you from the group and deletes your account and email address from Promise U. This can't be undone." }),
-    h("label", { text: "Type DELETE to confirm" }), typed, btn,
-    h("button", { class: "quiet", text: "Cancel", onclick: render }),
+    h("p", { class: "sub", text: "This removes you from the group and deletes your account and email address from Promise U. This can't be undone." }),
+    h("label", { class: "lbl", text: "Type DELETE to confirm" }), typed, msg,
+    h("div", { class: "bottom" }, btn, h("button", { class: "btn ghost", text: "Cancel", onclick: viewSettings })),
   );
 }
 
 // ---------- main ----------
-async function viewHome() {
-  let p;
-  try { p = await loadPending(); }
-  catch (e) { show(h("div", { class: "err", text: errorText(e) }), h("button", { class: "secondary full", text: "Try again", onclick: refresh })); return; }
-  const others = (state.members || []).filter((m) => !m.is_me).map((m) => m.nickname);
-  const cards = pendingCards(p);
-  // Answers given here stay visible for 10 minutes after the request leaves the waiting list
-  const pendingKeys = new Set(cards.map((c) => c.dataset.key));
-  const answered = [...results].filter(([k, v]) => !pendingKeys.has(k) && Date.now() - v.at < 10 * 60000)
-    .map(([, v]) => h("div", { class: "card" }, h("div", { class: "title", text: v.title }), h("div", { class: v.kind, text: v.text })));
-  for (const [k, v] of results) if (Date.now() - v.at >= 10 * 60000) results.delete(k);
-  show(
-    h("h1", { text: cards.length ? "Waiting for your answer" : "All caught up" }),
-    h("p", { class: "muted", text: others.length ? `You're in a group with ${others.join(", ")}.` : "You're in a group." }),
-    IS_ANDROID ? h("div", { class: "note" }, "On Android, approvals happen in the app. ", h("a", { href: PLAY_URL, text: "Get Promise U on Google Play" }), ". You can still decline here.") : null,
-    ...answered,
-    ...(cards.length ? cards : [h("div", { class: "card empty", text: state.mail_requests ? "No requests right now. We'll email you when a friend asks." : "No requests right now." })]),
-    p.history.length ? h("h2", { text: "Recent" }) : null,
-    historyCard(p.history),
-    settingsCard(),
-  );
-  if (deepLink.open === "iphone") { document.getElementById("settings")?.scrollIntoView({ behavior: "smooth" }); deepLink.open = null; }
+function viewError(e) {
+  setTop({});
+  show(errBox(errorText(e)), h("div", { class: "bottom" }, h("button", { class: "btn", text: "Try again", onclick: refresh })));
 }
 
 async function render() {
   if (!state) return;
-  $who.textContent = state.nickname || "";
   if (!state.terms_ok || !state.age_ok || !state.nickname) return viewSetup();
+  if (deepLink.open === "iphone") { deepLink.open = null; return viewSettings(); }
   if (!state.member_status) return viewJoin();
-  if (state.member_status !== "ACTIVE") return viewWaiting();
-  await viewHome();
+  if (state.member_status === "ACTIVE" && others().length) localStorage.setItem("pu-from", others()[0]);
+  if (state.member_status !== "ACTIVE") viewWaiting(false);
+  else await viewHome();
   startTimer();
 }
 
 async function refresh() {
   try { state = await rpc("web_friend_state"); }
-  catch (e) { show(h("div", { class: "err", text: errorText(e) }), h("button", { class: "secondary full", text: "Try again", onclick: refresh })); return; }
+  catch (e) { return viewError(e); }
   await render();
 }
 
 function startTimer() {
   stopTimer();
-  timer = setInterval(() => { if (document.visibilityState === "visible" && !busy && !document.activeElement?.matches("input")) refresh(); }, REFRESH_MS);
+  timer = setInterval(() => {
+    if (document.visibilityState === "visible" && !busy && !holding && !document.activeElement?.matches("input")) refresh();
+  }, REFRESH_MS);
 }
 function stopTimer() { if (timer) clearInterval(timer); timer = null; }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && me && state && state.member_status === "ACTIVE") refresh(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && timer && !busy && !holding) refresh(); });
 
 async function boot() {
   const { data } = await sb.auth.getSession();
   me = data.session && data.session.user;
-  if (!me) { $who.textContent = ""; return viewSignIn(); }
+  if (!me) return viewSignIn();
   await refresh();
 }
 
-sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { me = null; state = null; stopTimer(); } });
+// Review 14: signing out (here or in another tab) clears everything this page kept and goes back to sign-in
+sb.auth.onAuthStateChange((ev) => {
+  if (ev !== "SIGNED_OUT") return;
+  me = null; state = null; stopTimer(); results.clear();
+  sessionStorage.removeItem("pu-invite"); localStorage.removeItem("pu-from");
+  viewSignIn();
+});
 boot();
