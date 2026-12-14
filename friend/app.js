@@ -167,11 +167,16 @@ function viewSignIn(prefill) {
   const invite = sessionStorage.getItem("pu-invite");
   const from = invite ? fromName() : "";
   const email = h("input", { class: "field", type: "email", autocomplete: "email", inputmode: "email", placeholder: "you@example.com", "aria-label": "Your email", value: prefill || "" });
+  const agree = h("input", { type: "checkbox" });
+  agree.checked = sessionStorage.getItem("pu-agree") === TERMS_VERSION;
   const msg = h("div");
   const btn = h("button", { class: "btn", text: "Email me a code" });
   const send = async () => {
     const v = email.value.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { msg.replaceChildren(errBox("Please enter a valid email address.")); return; }
+    // 나이·약관 확인이 먼저(메일 주소를 받기 전) — 최종 리뷰 웹 2번
+    if (!agree.checked) { msg.replaceChildren(errBox("Please confirm you are 13 or older and agree to the terms.")); return; }
+    sessionStorage.setItem("pu-agree", TERMS_VERSION);
     btn.disabled = true;
     const { error } = await sb.auth.signInWithOtp({ email: v, options: { shouldCreateUser: true } });
     btn.disabled = false;
@@ -190,6 +195,7 @@ function viewSignIn(prefill) {
         .filter(Boolean).map((t) => h("span", { text: t })))),
     h("label", { class: "lbl", text: "Your email" }), email,
     h("p", { class: "hint", text: "We'll send a 6-digit code. No password." }),
+    agreeLabel(agree),
     msg,
     h("div", { class: "bottom" }, btn, links()),
   );
@@ -245,6 +251,12 @@ function viewCode(email) {
   code.focus();
 }
 
+function agreeLabel(box) {
+  return h("label", { class: "check" }, box, h("span", {},
+    "I am 13 or older, and I agree to the ", h("a", { href: "../terms.html", target: "_blank", rel: "noopener", text: "Terms of Use" }),
+    " and ", h("a", { href: "../privacy.html", target: "_blank", rel: "noopener", text: "Privacy Policy" }), "."));
+}
+
 // ---------- first-time setup ----------
 function viewSetup() {
   stopTimer();
@@ -252,6 +264,9 @@ function viewSetup() {
   const from = fromName();
   const name = h("input", { class: "field", type: "text", maxlength: "20", autocomplete: "nickname", placeholder: "How your friends know you", "aria-label": "Your name", value: state.nickname || "" });
   const agree = h("input", { type: "checkbox" });
+  // 이 탭에서 코드를 받을 때 이미 확인함 → 다시 묻지 않음
+  const agreed = sessionStorage.getItem("pu-agree") === TERMS_VERSION;
+  agree.checked = agreed;
   const msg = h("div");
   const btn = h("button", { class: "btn", text: "Continue" });
   btn.onclick = async () => {
@@ -262,16 +277,17 @@ function viewSetup() {
     try { state = await rpc("start_web_friend", { nick: n, terms_version: TERMS_VERSION }); await render(); }
     catch (e) { msg.replaceChildren(errBox(errorText(e))); btn.disabled = false; }
   };
+  const group = from ? from + "'s" : "your friend's";
   show(
     h("h1", { text: "Welcome" }),
-    h("p", { class: "sub", text: `Just two things before you join ${from ? from + "'s" : "your friend's"} group.` }),
+    h("p", { class: "sub", text: agreed ? `Choose a name before you join ${group} group.` : `Just two things before you join ${group} group.` }),
     state.nickname ? null : h("label", { class: "lbl", text: "Your name" }), state.nickname ? null : name,
     state.nickname ? null : h("p", { class: "hint", text: "Your group sees this name." }),
-    h("label", { class: "check" }, agree, h("span", {},
-      "I am 13 or older, and I agree to the ", h("a", { href: "../terms.html", target: "_blank", rel: "noopener", text: "Terms of Use" }),
-      " and ", h("a", { href: "../privacy.html", target: "_blank", rel: "noopener", text: "Privacy Policy" }), ".")),
+    agreed ? null : agreeLabel(agree),
     msg,
-    h("div", { class: "bottom" }, btn),
+    h("div", { class: "bottom" }, btn, h("div", { class: "links" },
+      h("button", { class: "textbtn", text: "Sign out", onclick: async () => { await sb.auth.signOut(); location.replace("./"); } }),
+      h("button", { class: "textbtn", text: "Delete account", onclick: () => confirmDelete(viewSetup) }))),
   );
 }
 
@@ -299,7 +315,12 @@ function viewJoin(errorMsg) {
     joinWith(saved).then(() => refresh(), (e) => viewJoin(joinErrorText(e)));
     return;
   }
-  const code = h("input", { class: "field invite", type: "text", maxlength: "8", autocapitalize: "characters", autocomplete: "off", placeholder: "ABCD1234", "aria-label": "Invite code", value: saved });
+  const code = h("input", { class: "field invite", type: "text", autocapitalize: "characters", autocomplete: "off", placeholder: "ABCD1234", "aria-label": "Invite code", value: saved });
+  // 앱은 「ABCD-EFGH」로 복사함 → 길이 제한 대신 기호를 빼고 8자로(최종 리뷰 웹 4번)
+  code.addEventListener("input", () => {
+    const v = code.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    if (code.value !== v) code.value = v;
+  });
   const msg = h("div", {}, errorMsg ? errBox(errorMsg) : null);
   const btn = h("button", { class: "btn", text: "Join group" });
   btn.onclick = async () => {
@@ -410,11 +431,24 @@ function nick(id) {
   return (m && m.nickname) || "A friend";
 }
 
+/** 035 잠금 시간 값 「시작분,끝분,요일비트(bit0=일)」 또는 「ALWAYS」 → 「10 PM–7 AM · Weekdays」 (앱 lock_hours_text.dart 와 같게) */
+function lockHoursText(code) {
+  if (code === "ALWAYS") return "all day, every day";
+  const p = /^\d{1,4},\d{1,4},\d{1,4}$/.test(String(code || "")) ? String(code).split(",").map(Number) : [];
+  if (p.length !== 3 || p[0] >= 1440 || p[1] >= 1440 || p[0] % 5 || p[1] % 5 || p[2] < 1 || p[2] > 127) return "a new time";
+  const t = (m) => { const hr = Math.floor(m / 60), mm = m % 60; return `${hr % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${hr < 12 ? "AM" : "PM"}`; };
+  const hours = p[0] === p[1] ? (p[0] === 0 ? "all day" : `24 hours from ${t(p[0])}`) : `${t(p[0])}–${t(p[1])}`;
+  if (p[2] === 127) return hours;
+  const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const days = p[2] === 0x3e ? "Weekdays" : p[2] === 0x41 ? "Weekends" : names.filter((_, d) => p[2] & (1 << d)).join(", ");
+  return `${hours} · ${days}`;
+}
+
 function changeText(kind, value) {
   if (kind === "RAISE_DAILY_LIMIT") return `raise the daily limit to ${value}`;
   if (kind === "MOVE_TO_SOLO") return `move ${appName(value)} to their Just me list`;
   if (kind === "UNBLOCK_SITE") return `unblock the ${appName(value)} website`;
-  if (kind === "CHANGE_SCHEDULE") return "change their Together lock hours";
+  if (kind === "CHANGE_SCHEDULE") return `change their Together lock hours to ${lockHoursText(value)}`;
   return `unblock ${appName(value)}`;
 }
 
@@ -515,7 +549,7 @@ function pendingBlocks(p) {
   for (const c of p.change) {
     const who = nick(c.requester_id), what = changeText(c.kind, c.value);
     out.push(requestBlock({
-      key: "change:" + c.id, who, tile: c.kind === "RAISE_DAILY_LIMIT" ? "+" : initial(appName(c.value)),
+      key: "change:" + c.id, who, tile: c.kind === "RAISE_DAILY_LIMIT" ? "+" : c.kind === "CHANGE_SCHEDULE" ? "◷" : initial(appName(c.value)),
       title: `${who} wants a change`, sub: `${cap(what)} · asked ${time12(c.requested_at)}`, reason: c.reason,
       until: new Date(new Date(c.requested_at).getTime() + 30 * 60000), total: 30,
       holdLabel: "Hold to approve",
@@ -654,7 +688,7 @@ function viewSettings() {
     h("div", { class: "card list" }, a2hs,
       h("button", { class: "row", text: "Sign out", onclick: async () => { await sb.auth.signOut(); location.replace("./"); } }),
       state.member_status ? h("button", { class: "row", text: state.member_status === "ACTIVE" ? "Leave group" : "Cancel join request", onclick: confirmLeave }) : null,
-      h("button", { class: "row red", text: "Delete account", onclick: confirmDelete })),
+      h("button", { class: "row red", text: "Delete account", onclick: () => confirmDelete() })),
     a2hs ? how : null,
     h("div", { class: "bottom" }, links()),
   );
@@ -667,7 +701,7 @@ function confirmLeave() {
   const leave = h("button", { class: "btn danger", text: state.member_status === "ACTIVE" ? "Leave group" : "Cancel request" });
   leave.onclick = async () => {
     leave.disabled = true;
-    try { await rpc("leave_group"); await refresh(); } catch (e) { msg.replaceChildren(errBox(errorText(e))); leave.disabled = false; }
+    try { await rpc("leave_group"); localStorage.removeItem("pu-from"); await refresh(); } catch (e) { msg.replaceChildren(errBox(errorText(e))); leave.disabled = false; }
   };
   // 신청 취소는 대기 시간이 없음(023 leave_group: PENDING 은 지우기만) → 글을 따로
   const active = state.member_status === "ACTIVE";
@@ -683,9 +717,9 @@ function confirmLeave() {
   );
 }
 
-function confirmDelete() {
+function confirmDelete(back = viewSettings) {
   stopTimer();
-  setTop({ back: viewSettings, title: "" });
+  setTop({ back, title: "" });
   const typed = h("input", { class: "field", type: "text", placeholder: "DELETE", autocapitalize: "characters", "aria-label": "Type DELETE to confirm" });
   const msg = h("div");
   const btn = h("button", { class: "btn danger", text: "Delete my account" });
@@ -702,7 +736,7 @@ function confirmDelete() {
     h("h1", { text: "Delete your account?" }),
     h("p", { class: "sub", text: "This removes you from the group and deletes your account and email address from Promise U. This can't be undone." }),
     h("label", { class: "lbl", text: "Type DELETE to confirm" }), typed, msg,
-    h("div", { class: "bottom" }, btn, h("button", { class: "btn ghost", text: "Cancel", onclick: viewSettings })),
+    h("div", { class: "bottom" }, btn, h("button", { class: "btn ghost", text: "Cancel", onclick: back })),
   );
 }
 
@@ -750,7 +784,7 @@ async function boot() {
 sb.auth.onAuthStateChange((ev) => {
   if (ev !== "SIGNED_OUT") return;
   me = null; state = null; stopTimer(); results.clear();
-  sessionStorage.removeItem("pu-invite"); localStorage.removeItem("pu-from");
+  sessionStorage.removeItem("pu-invite"); sessionStorage.removeItem("pu-agree"); localStorage.removeItem("pu-from");
   viewSignIn();
 });
 boot();
