@@ -356,7 +356,7 @@ function viewWaiting(accepted) {
 // ---------- 4/5. requests ----------
 async function loadPending() {
   const since = new Date(Date.now() - 30 * 60000).toISOString();
-  const [u, c, cheat, goal, rem, hist] = await Promise.all([
+  const [u, c, cheat, goal, rem, hist, prof] = await Promise.all([
     sb.from("unlock_requests").select("id, requester_id, target_package, duration_minutes, reason, requested_at")
       .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at"),
     sb.from("change_requests").select("id, requester_id, kind, value, reason, requested_at")
@@ -365,6 +365,7 @@ async function loadPending() {
     rpc("get_group_goal").catch(() => null),
     rpc("get_pending_removals").catch(() => []),
     rpc("get_request_history", { days: 7 }).catch(() => []),
+    rpc("group_member_profiles").catch(() => []),
   ]);
   if (u.error) throw u.error;
   if (c.error) throw c.error;
@@ -374,7 +375,34 @@ async function loadPending() {
     goal: goal && goal.status === "PROPOSED" && goal.proposed_by !== me.id && !(goal.votes || []).some((v) => v.user_id === me.id) ? goal : null,
     removals: (rem || []).filter((r) => r.can_respond && !(r.declined_by || []).includes(me.id)),
     history: (hist || []).slice(0, 8),
+    status: groupStatus(prof),
   };
+}
+
+// 041(D-171·D-172): 지금 보호가 꺼진 친구·앱이 지워진 듯한 친구·가입 7일 안 계정은 알림 설정과 상관없이 보여 줌.
+// 같은 그룹 ACTIVE 멤버만(들어오기 신청 중인 사람 빼기). 041 전 서버엔 칸이 없어 아무것도 안 보임
+function groupStatus(rows) {
+  const active = new Set((state.members || []).filter((m) => !m.is_me).map((m) => m.id));
+  return (Array.isArray(rows) ? rows : [])
+    .filter((m) => m && m.id !== me.id && active.has(m.id) && (m.app_removed || m.protection_off_since || m.new_account))
+    .map((m) => {
+      let off = null;
+      if (m.app_removed) off = "Promise U may have been removed";
+      else if (m.protection_off_since) {
+        const mins = Math.max(1, Math.floor((Date.now() - new Date(m.protection_off_since).getTime()) / 60000));
+        off = mins < 60 ? `Protection off for ${mins} min` : `Protection off for ${Math.floor(mins / 60)} h`;
+      }
+      return { name: nick(m.id), off, fresh: !!m.new_account };
+    });
+}
+
+function groupStatusCard(list) {
+  if (!list.length) return null;
+  return h("div", {}, h("div", { class: "sec", text: "Your group" }), h("div", { class: "card list" }, ...list.map((x) =>
+    h("div", { class: "row" },
+      h("span", { class: "av", text: initial(x.name) }),
+      h("div", { class: "m" }, x.name, x.off ? h("small", { class: "bad", text: x.off }) : null),
+      x.fresh ? h("span", { class: "pill n", text: "New account" }) : null))));
 }
 
 function nick(id) {
@@ -582,6 +610,7 @@ async function viewHome() {
     IS_ANDROID ? h("a", { class: "mini", href: PLAY_URL, rel: "noopener" }, h("span", { class: "ico" }, icon("phone")),
       h("span", { text: "On Android, approve in the Promise U app. Get it on Google Play." }), h("span", { class: "go", text: "›" })) : null,
     gone,
+    groupStatusCard(p.status),
     ...answered,
     ...(blocks.length ? blocks : [h("div", { class: "empty" }, h("div", { class: "ic" }, icon("shield")),
       h("div", { class: "t", text: "No requests right now" }),

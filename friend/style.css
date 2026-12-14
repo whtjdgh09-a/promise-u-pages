@@ -143,6 +143,8 @@ h1.sm { font-size: 24px; margin-top: 14px; }
 .row .m { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .row .m small { display: block; color: var(--hint); font-size: 12.5px; margin-top: 2px; }
 .row .m small b { color: var(--sub); font-weight: 600; }
+.row .m small.bad { color: var(--error); }
+.row .m small.bad::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: var(--error); margin-right: 6px; vertical-align: 1px; }
 .row.red { color: var(--error); }
 .row .go { color: var(--hint); }
 .pill { font-size: 12px; font-weight: 700; border-radius: 10px; padding: 3px 8px; flex: none; }
