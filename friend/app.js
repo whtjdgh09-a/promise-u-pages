@@ -26,7 +26,8 @@ const APP_NAMES = {
   "com.tinder": "Tinder", "co.hinge.app": "Hinge", "com.bumble.app": "Bumble", "com.netflix.mediaclient": "Netflix",
   "tv.twitch.android.app": "Twitch", "com.discord": "Discord",
 };
-const appName = (p) => APP_NAMES[p] || p || "an app";
+// 목록에 없는 앱은 패키지 이름(com.xxx) 대신 「an app」
+const appName = (p) => APP_NAMES[p] || "an app";
 
 const DEVICE_LABEL = {
   APP: "in the app", WEB_IPHONE: "on iPhone", WEB_IPAD: "on iPad", WEB_ANDROID: "on Android web",
@@ -336,7 +337,7 @@ function viewWaiting(accepted) {
   const friend = groupNames("");
   const mailRow = state.mail_requests
     ? h("div", { class: "mini" }, h("span", { class: "ico" }, icon("mail")), h("span", { text: accepted ? `We'll email you when ${friend || "a friend"} asks.` : "We'll email you when it's your turn." }))
-    : h("button", { class: "mini", onclick: viewSettings }, h("span", { class: "ico" }, icon("mail")), h("span", { text: "Turn on email to hear when it's your turn." }), h("span", { class: "go", text: "›" }));
+    : h("button", { class: "mini", onclick: viewSettings }, h("span", { class: "ico" }, icon("mail")), h("span", { text: "Turn on email to know when a friend needs your answer." }), h("span", { class: "go", text: "›" }));
   show(
     h("div", { class: "c mt30" }, h("span", { class: "chip" }, friend ? h("span", { class: "av", text: initial(friend) }) : null, friend ? `Group with ${friend}` : "Join request sent")),
     h("h1", { class: "c mt14", text: accepted ? "Almost ready" : `Waiting for ${friend || "your friend"}` }),
@@ -465,7 +466,7 @@ function pendingBlocks(p) {
       sub: `on ${app} · asked ${time12(r.requested_at)}`, reason: r.reason,
       note: h("label", { class: "notewrap" }, icon("heart"), note),
       until: new Date(new Date(r.requested_at).getTime() + 30 * 60000), total: 30,
-      holdLabel: "✋ Hold to unlock", declineLabel: "Keep locked", holdHint: "Hold for 1.5 seconds to unlock.",
+      holdLabel: "Hold to unlock", declineLabel: "Keep locked", holdHint: "Hold for 1.5 seconds to unlock.",
       approve: async () => {
         const res = await rpc("decide_unlock_request", { request_id: r.id, approve: true, message: msg() });
         if (res === "expired") return EXPIRED;
@@ -483,7 +484,7 @@ function pendingBlocks(p) {
       key: "change:" + c.id, who, tile: c.kind === "RAISE_DAILY_LIMIT" ? "+" : initial(appName(c.value)),
       title: `${who} wants a change`, sub: `${cap(what)} · asked ${time12(c.requested_at)}`, reason: c.reason,
       until: new Date(new Date(c.requested_at).getTime() + 30 * 60000), total: 30,
-      holdLabel: "✋ Hold to approve",
+      holdLabel: "Hold to approve",
       approve: async () => (await rpc("decide_change_request", { change_id: c.id, approve: true })) === "expired"
         ? EXPIRED : { kind: "ok", t: "Approved", d: `${who} can ${what}.` },
       decline: async () => (await rpc("decide_change_request", { change_id: c.id, approve: false })) === "expired"
@@ -493,8 +494,8 @@ function pendingBlocks(p) {
   for (const a of p.cheat) {
     const who = a.nickname || nick(a.user_id);
     out.push(requestBlock({
-      key: "cheat:" + a.id, who, tile: "★", title: `${who} wants a Cheat Day`, sub: `${dayText(a.day)} off`,
-      vote: "Everyone in the group needs to approve.", holdLabel: "✋ Hold to approve",
+      key: "cheat:" + a.id, who, tile: "★", title: `${who} wants a Cheat Day`, sub: `For ${dayText(a.day)}`,
+      vote: "Everyone in the group needs to approve.", holdLabel: "Hold to approve",
       approve: async () => {
         const r = await rpc("vote_cheat_day", { cheat: a.id, agree: true });
         if (r === "too_new") throw new Error("too_new");
@@ -507,7 +508,7 @@ function pendingBlocks(p) {
     const g = p.goal, who = nick(g.proposed_by);
     out.push(requestBlock({
       key: "goal:" + g.id, who, tile: "◎", title: `${who} proposed a goal`, sub: `${g.target_days} days in a row for “${g.reward}”`,
-      vote: "Everyone in the group needs to agree.", holdLabel: "✋ Hold to agree",
+      vote: "Everyone in the group needs to agree.", holdLabel: "Hold to agree",
       approve: async () => { await rpc("vote_goal", { goal: g.id, agree: true }); return { kind: "ok", t: "Agreed", d: "Thanks for backing the group goal." }; },
       decline: async () => { await rpc("vote_goal", { goal: g.id, agree: false }); return { kind: "no", t: "Not now", d: "The goal won't start." }; },
     }));
@@ -516,7 +517,7 @@ function pendingBlocks(p) {
     const who = nick(r.proposed_by), target = nick(r.target);
     out.push(requestBlock({
       key: "removal:" + r.id, who, tile: initial(target), title: `Remove ${target}?`, sub: `${who} suggested it`,
-      vote: "One more member needs to agree.", holdLabel: "✋ Hold to agree",
+      vote: "One more member needs to agree.", holdLabel: "Hold to agree",
       approve: async () => { await rpc("respond_removal", { removal_id: r.id, agree: true }); return { kind: "ok", t: "Agreed", d: `${target} will be removed from the group.` }; },
       decline: async () => { await rpc("respond_removal", { removal_id: r.id, agree: false }); return { kind: "no", t: "Not now", d: `${target} stays in the group.` }; },
     }));
@@ -623,13 +624,17 @@ function confirmLeave() {
     leave.disabled = true;
     try { await rpc("leave_group"); await refresh(); } catch (e) { msg.replaceChildren(errBox(errorText(e))); leave.disabled = false; }
   };
+  // 신청 취소는 대기 시간이 없음(023 leave_group: PENDING 은 지우기만) → 글을 따로
+  const active = state.member_status === "ACTIVE";
   show(
-    h("h1", { text: state.member_status === "ACTIVE" ? "Leave this group?" : "Cancel your join request?" }),
-    h("p", { class: "sub", text: "Your friends will no longer be able to send you requests. You can join a group again 24 hours after leaving." }),
+    h("h1", { text: active ? "Leave this group?" : "Cancel your join request?" }),
+    h("p", { class: "sub", text: active
+      ? "Your friends will no longer be able to send you requests. You can join a group again 24 hours after leaving."
+      : "Your join request will be canceled." }),
     msg,
     h("div", { class: "bottom" },
       leave,
-      h("button", { class: "btn ghost", text: "Keep", onclick: viewSettings })),
+      h("button", { class: "btn ghost", text: active ? "Stay in group" : "Keep request", onclick: viewSettings })),
   );
 }
 
