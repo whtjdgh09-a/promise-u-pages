@@ -47,6 +47,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 // Link from the app: ?code=INVITE&from=Name (name is for display only, never sent anywhere)
 const params = new URLSearchParams(location.search);
 const deepLink = { open: params.get("open"), id: params.get("id"), code: params.get("code") };
+let linkNoticeShown = false;
 if (deepLink.code) {
   sessionStorage.setItem("pu-invite", deepLink.code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8));
   const from = (params.get("from") || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 20);
@@ -559,6 +560,15 @@ async function viewHome() {
   // Answers given here stay visible for 10 minutes after the request leaves the waiting list
   for (const [k, v] of results) if (Date.now() - v.at >= 10 * 60000) results.delete(k);
   const answered = [...results].filter(([k]) => !pendingKeys.has(k)).map(([, v]) => resultCard(v));
+  // 메일 링크로 왔는데 그 요청이 이미 끝남(30분 지남·다른 사람이 답함): 빈 목록만 보이면 헷갈리니 한 번 알림
+  let gone = null;
+  if (deepLink.id && !linkNoticeShown) {
+    linkNoticeShown = true;
+    const hit = [...pendingKeys, ...results.keys()].some((k) => String(k).endsWith(":" + deepLink.id));
+    // group 링크의 id 는 그룹 기록 id 라 요청 id 와 다름 → 풀기·바꾸기 링크만
+    if (!hit && (deepLink.open === "unlock" || deepLink.open === "change")) gone = h("div", { class: "mini" }, h("span", { class: "ico" }, icon("shield")),
+      h("span", { text: "That request has already been answered or has expired. You can see it in History." }));
+  }
   // Inside the first 24 hours with nothing to decline: show the stepper instead of an empty list
   if (!state.can_approve && !blocks.length && !answered.length && !IS_ANDROID) return viewWaiting(true);
   setTop({ title: "Requests", gear: true });
@@ -566,6 +576,7 @@ async function viewHome() {
   show(
     IS_ANDROID ? h("a", { class: "mini", href: PLAY_URL, rel: "noopener" }, h("span", { class: "ico" }, icon("phone")),
       h("span", { text: "On Android, approve in the Promise U app. Get it on Google Play." }), h("span", { class: "go", text: "›" })) : null,
+    gone,
     ...answered,
     ...(blocks.length ? blocks : [h("div", { class: "empty" }, h("div", { class: "ic" }, icon("shield")),
       h("div", { class: "t", text: "No requests right now" }),
