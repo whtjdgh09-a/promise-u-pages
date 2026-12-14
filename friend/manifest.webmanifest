@@ -1,0 +1,10 @@
+{
+  "name": "Promise U for friends",
+  "short_name": "Promise U",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F4F6F8",
+  "theme_color": "#23968A",
+  "icons": [{ "src": "icon.png", "sizes": "256x256", "type": "image/png" }]
+}
