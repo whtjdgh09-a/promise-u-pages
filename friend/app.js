@@ -90,7 +90,9 @@ function icon(name) {
   for (const d of ICONS[name]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", d); s.append(p); }
   return s;
 }
-function show(...nodes) { $view.replaceChildren(...nodes.filter((n) => n != null && n !== false)); window.scrollTo(0, 0); }
+// 자동 새로고침(keepY)일 땐 보던 자리 그대로, 화면을 옮길 땐 맨 위로(최종 리뷰 1번)
+let keepY = null;
+function show(...nodes) { $view.replaceChildren(...nodes.filter((n) => n != null && n !== false)); window.scrollTo(0, keepY ?? 0); }
 function setTop({ back, title = "Promise U", logo = true, gear = false } = {}) {
   $top.replaceChildren(...[
     back ? h("button", { class: "icon back", "aria-label": "Back", onclick: back }, icon("back")) : null,
@@ -144,6 +146,7 @@ let me = null;      // auth user
 let state = null;   // web_friend_state()
 let timer = null;
 let busy = false;
+const notes = new Map(); // 요청별로 쓰던 메모(자동 새로고침 뒤 다시 채움)
 let holding = false;
 let autoJoinTried = false;
 const results = new Map(); // key -> {kind:"ok"|"no"|"bad"|"err", t, d, at}
@@ -293,7 +296,7 @@ function viewJoin(errorMsg) {
   if (saved.length === 8 && !autoJoinTried && !errorMsg) {
     autoJoinTried = true;
     show(h("p", { class: "hint", text: "Joining…" }));
-    joinWith(saved).then(refresh, (e) => viewJoin(joinErrorText(e)));
+    joinWith(saved).then(() => refresh(), (e) => viewJoin(joinErrorText(e)));
     return;
   }
   const code = h("input", { class: "field invite", type: "text", maxlength: "8", autocapitalize: "characters", autocomplete: "off", placeholder: "ABCD1234", "aria-label": "Invite code", value: saved });
@@ -460,10 +463,12 @@ function pendingBlocks(p) {
   const out = [];
   for (const r of p.unlock) {
     const who = nick(r.requester_id), app = appName(r.target_package);
-    const note = h("input", { type: "text", maxlength: "100", placeholder: "Add a note (optional)", "aria-label": `A note for ${who}` });
+    const key = "unlock:" + r.id;
+    const note = h("input", { type: "text", maxlength: "100", placeholder: "Add a note (optional)", "aria-label": `A note for ${who}`, value: notes.get(key) || "" });
+    note.oninput = () => notes.set(key, note.value);
     const msg = () => note.value.trim() || null;
     out.push(requestBlock({
-      key: "unlock:" + r.id, who, tile: initial(app), title: `${who} wants ${r.duration_minutes} min`,
+      key, who, tile: initial(app), title: `${who} wants ${r.duration_minutes} min`,
       sub: `on ${app} · asked ${time12(r.requested_at)}`, reason: r.reason,
       note: h("label", { class: "notewrap" }, icon("heart"), note),
       until: new Date(new Date(r.requested_at).getTime() + 30 * 60000), total: 30,
@@ -675,7 +680,7 @@ function confirmDelete() {
 // ---------- main ----------
 function viewError(e) {
   setTop({});
-  show(errBox(errorText(e)), h("div", { class: "bottom" }, h("button", { class: "btn", text: "Try again", onclick: refresh })));
+  show(errBox(errorText(e)), h("div", { class: "bottom" }, h("button", { class: "btn", text: "Try again", onclick: () => refresh() })));
 }
 
 async function render() {
@@ -689,20 +694,21 @@ async function render() {
   startTimer();
 }
 
-async function refresh() {
+async function refresh(soft = false) {
   try { state = await rpc("web_friend_state"); }
   catch (e) { return viewError(e); }
-  await render();
+  keepY = soft ? window.scrollY : null;
+  try { await render(); } finally { keepY = null; }
 }
 
 function startTimer() {
   stopTimer();
   timer = setInterval(() => {
-    if (document.visibilityState === "visible" && !busy && !holding && !document.activeElement?.matches("input")) refresh();
+    if (document.visibilityState === "visible" && !busy && !holding && !document.activeElement?.matches("input")) refresh(true);
   }, REFRESH_MS);
 }
 function stopTimer() { if (timer) clearInterval(timer); timer = null; }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && timer && !busy && !holding) refresh(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && timer && !busy && !holding) refresh(true); });
 
 async function boot() {
   const { data } = await sb.auth.getSession();
