@@ -120,9 +120,9 @@ const errBox = (text) => h("div", { class: "err", role: "alert", text });
 
 function errorText(e) {
   const m = String((e && (e.message || e.error_description)) || e || "");
-  if (/use_app/.test(m)) return "On Android, please answer in the Promise U app. You can still decline here.";
-  if (/too_new/.test(m)) return "You can approve 24 hours after joining the group. You can still decline.";
-  if (/same_phone/.test(m)) return "This account was used on the same phone as the person asking, so it can't approve. You can still decline.";
+  if (/use_app/.test(m)) return "On Android, please answer in the Promise U app. You can still choose Not now or Keep locked here.";
+  if (/too_new/.test(m)) return "You can approve 24 hours after joining the group. You can still choose Not now or Keep locked.";
+  if (/same_phone/.test(m)) return "This account was used on the same phone as the person asking, so it can't approve. You can still choose Not now or Keep locked.";
   if (/already decided|not allowed/.test(m)) return "This request was already answered or is no longer open.";
   if (/expired|otp_expired/i.test(m)) return "This code has expired. Please request a new one.";
   if (/invalid.*(otp|token)|token.*invalid/i.test(m)) return "That code doesn't match. Please check it and try again.";
@@ -180,7 +180,7 @@ function viewSignIn(prefill) {
       invite ? h("div", { class: "meta" }, h("span", { class: "av", text: initial(from || "?") }),
         h("span", {}, from ? h("b", { text: from }) : "A friend", " invited you")) : null,
       h("h1", { class: "sm", text: `Help ${from || "a friend"} keep a promise` }),
-      h("p", { class: "sub s", text: `When ${from || "a friend"} asks for a few minutes on a locked app, you approve or decline here.` }),
+      h("p", { class: "sub s", text: `When ${from || "a friend"} asks for a few minutes on a locked app, you can unlock it or keep it locked here.` }),
       h("div", { class: "meta mt14" }, ...["Free", "·", "No app needed", invite ? "·" : null, invite ? `Group ${invite}` : null]
         .filter(Boolean).map((t) => h("span", { text: t })))),
     h("label", { class: "lbl", text: "Your email" }), email,
@@ -342,7 +342,7 @@ function viewWaiting(accepted) {
     h("h1", { class: "c mt14", text: accepted ? "Almost ready" : `Waiting for ${friend || "your friend"}` }),
     stepper(accepted ? 2 : 1),
     h("p", { class: "sub c mt22" }, ...(accepted
-      ? ["You can approve 24 hours after joining.", h("br"), "You can decline requests now."]
+      ? ["You can approve 24 hours after joining.", h("br"), "You can still choose Not now or Keep locked."]
       : [`${friend || "Your friend"} accepts you in the app.`, h("br"), "You can approve 24 hours after that."])),
     h("div", { class: "mt26" }, mailRow, a2hsRow()),
   );
@@ -412,7 +412,8 @@ function holdButton(label, onDone) {
   return btn;
 }
 
-/** One request. approve()/decline() resolve to {kind, t, d} for the result card. */
+/** One request. approve()/decline() resolve to {kind, t, d} for the result card.
+ *  Button words follow the app (D-168): time requests = Hold to unlock / Keep locked, others = Not now. */
 function requestBlock(r) {
   const block = h("div", { class: "req" + (deepLink.id && r.key.endsWith(":" + deepLink.id) ? " hl" : "") });
   block.dataset.key = r.key;
@@ -443,10 +444,10 @@ function requestBlock(r) {
     rq.childElementCount ? rq : null,
     done && done.kind === "err" ? errBox(done.d) : null,
     canApprove ? holdButton(r.holdLabel, () => run(r.approve)) : null,
-    h("button", { class: "btn ghost", text: "Decline", onclick: () => run(r.decline) }),
-    h("p", { class: "hint c", text: canApprove ? "Hold for 1.5 seconds to approve."
+    h("button", { class: "btn ghost", text: r.declineLabel || "Not now", onclick: () => run(r.decline) }),
+    h("p", { class: "hint c", text: canApprove ? (r.holdHint || "Hold for 1.5 seconds to approve.")
       : IS_ANDROID ? "On Android, approve in the Promise U app."
-      : "You can approve 24 hours after joining the group. You can decline now." }),
+      : `You can approve 24 hours after joining the group. You can still choose ${r.declineLabel || "Not now"}.` }),
   ].filter(Boolean));
   return block;
 }
@@ -464,15 +465,15 @@ function pendingBlocks(p) {
       sub: `on ${app} · asked ${time12(r.requested_at)}`, reason: r.reason,
       note: h("label", { class: "notewrap" }, icon("heart"), note),
       until: new Date(new Date(r.requested_at).getTime() + 30 * 60000), total: 30,
-      holdLabel: `✋ Hold to allow ${r.duration_minutes} min`,
+      holdLabel: "✋ Hold to unlock", declineLabel: "Keep locked", holdHint: "Hold for 1.5 seconds to unlock.",
       approve: async () => {
         const res = await rpc("decide_unlock_request", { request_id: r.id, approve: true, message: msg() });
         if (res === "expired") return EXPIRED;
-        return { kind: "ok", t: "Approved", d: `${who} can use ${app} until ${time12(Date.now() + r.duration_minutes * 60000)}.` };
+        return { kind: "ok", t: "Unlocked", d: `${who} can use ${app} until ${time12(Date.now() + r.duration_minutes * 60000)}.` };
       },
       decline: async () => {
         const res = await rpc("decide_unlock_request", { request_id: r.id, approve: false, message: msg() });
-        return res === "expired" ? EXPIRED : { kind: "no", t: "Declined", d: `${who} will hold off on ${app} for now.` };
+        return res === "expired" ? EXPIRED : { kind: "no", t: "Kept locked", d: `${app} stays locked for ${who}.` };
       },
     }));
   }
@@ -482,24 +483,24 @@ function pendingBlocks(p) {
       key: "change:" + c.id, who, tile: c.kind === "RAISE_DAILY_LIMIT" ? "+" : initial(appName(c.value)),
       title: `${who} wants a change`, sub: `${cap(what)} · asked ${time12(c.requested_at)}`, reason: c.reason,
       until: new Date(new Date(c.requested_at).getTime() + 30 * 60000), total: 30,
-      holdLabel: "✋ Hold to allow",
+      holdLabel: "✋ Hold to approve",
       approve: async () => (await rpc("decide_change_request", { change_id: c.id, approve: true })) === "expired"
         ? EXPIRED : { kind: "ok", t: "Approved", d: `${who} can ${what}.` },
       decline: async () => (await rpc("decide_change_request", { change_id: c.id, approve: false })) === "expired"
-        ? EXPIRED : { kind: "no", t: "Declined", d: `${who} will keep things as they are.` },
+        ? EXPIRED : { kind: "no", t: "Not now", d: `${who} will keep things as they are.` },
     }));
   }
   for (const a of p.cheat) {
     const who = a.nickname || nick(a.user_id);
     out.push(requestBlock({
       key: "cheat:" + a.id, who, tile: "★", title: `${who} wants a Cheat Day`, sub: `${dayText(a.day)} off`,
-      vote: "Everyone in the group needs to agree.", holdLabel: "✋ Hold to agree",
+      vote: "Everyone in the group needs to approve.", holdLabel: "✋ Hold to approve",
       approve: async () => {
         const r = await rpc("vote_cheat_day", { cheat: a.id, agree: true });
         if (r === "too_new") throw new Error("too_new");
-        return { kind: "ok", t: "Agreed", d: r === "approved" ? "The Cheat Day is set." : "Waiting for the others." };
+        return { kind: "ok", t: "Approved", d: r === "approved" ? "The Cheat Day is set." : "Waiting for the others." };
       },
-      decline: async () => { await rpc("vote_cheat_day", { cheat: a.id, agree: false }); return { kind: "no", t: "Declined", d: `No Cheat Day on ${dayText(a.day)}.` }; },
+      decline: async () => { await rpc("vote_cheat_day", { cheat: a.id, agree: false }); return { kind: "no", t: "Not now", d: `No Cheat Day on ${dayText(a.day)}.` }; },
     }));
   }
   if (p.goal) {
@@ -508,7 +509,7 @@ function pendingBlocks(p) {
       key: "goal:" + g.id, who, tile: "◎", title: `${who} proposed a goal`, sub: `${g.target_days} days in a row for “${g.reward}”`,
       vote: "Everyone in the group needs to agree.", holdLabel: "✋ Hold to agree",
       approve: async () => { await rpc("vote_goal", { goal: g.id, agree: true }); return { kind: "ok", t: "Agreed", d: "Thanks for backing the group goal." }; },
-      decline: async () => { await rpc("vote_goal", { goal: g.id, agree: false }); return { kind: "no", t: "Declined", d: "The goal won't start." }; },
+      decline: async () => { await rpc("vote_goal", { goal: g.id, agree: false }); return { kind: "no", t: "Not now", d: "The goal won't start." }; },
     }));
   }
   for (const r of p.removals) {
@@ -517,7 +518,7 @@ function pendingBlocks(p) {
       key: "removal:" + r.id, who, tile: initial(target), title: `Remove ${target}?`, sub: `${who} suggested it`,
       vote: "One more member needs to agree.", holdLabel: "✋ Hold to agree",
       approve: async () => { await rpc("respond_removal", { removal_id: r.id, agree: true }); return { kind: "ok", t: "Agreed", d: `${target} will be removed from the group.` }; },
-      decline: async () => { await rpc("respond_removal", { removal_id: r.id, agree: false }); return { kind: "no", t: "Declined", d: `${target} stays in the group.` }; },
+      decline: async () => { await rpc("respond_removal", { removal_id: r.id, agree: false }); return { kind: "no", t: "Not now", d: `${target} stays in the group.` }; },
     }));
   }
   return out;
@@ -530,13 +531,14 @@ function resultCard(v) {
     h("div", {}, h("div", { class: "t", text: v.t }), h("div", { class: "d", text: v.d })));
 }
 
-const STATUS_PILL = { APPROVED: ["g", "Approved"], REJECTED: ["r", "Declined"], EXPIRED: ["n", "Expired"], CANCELLED: ["n", "Cancelled"], PENDING: ["b", "Waiting"] };
+const UNLOCK_PILL = { APPROVED: ["g", "Unlocked"], REJECTED: ["r", "Kept locked"] };
+const STATUS_PILL = { APPROVED: ["g", "Approved"], REJECTED: ["r", "Not now"], EXPIRED: ["n", "Expired"], CANCELLED: ["n", "Cancelled"], PENDING: ["b", "Waiting"] };
 function historyCard(items) {
   if (!items.length) return null;
   const many = others().length > 1;
   return h("div", {}, h("div", { class: "sec", text: "Recent" }), h("div", { class: "card list" }, ...items.map((x) => {
     const what = x.type === "UNLOCK" ? `${x.duration_minutes} min of ${appName(x.target_package)}` : cap(changeText(x.change_kind, x.value));
-    const [pc, pt] = STATUS_PILL[x.status] || ["n", cap(String(x.status || "").toLowerCase())];
+    const [pc, pt] = (x.type === "UNLOCK" && UNLOCK_PILL[x.status]) || STATUS_PILL[x.status] || ["n", cap(String(x.status || "").toLowerCase())];
     const decided = x.status === "APPROVED" || x.status === "REJECTED";
     const dev = DEVICE_LABEL[x.decided_device] || "";
     const by = !decided ? null : x.decided_by === me.id ? h("b", { text: `You ${dev}`.trim() }) : `${x.decided_by_nickname || "A friend"} ${dev}`.trim();
