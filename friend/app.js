@@ -159,6 +159,8 @@ function groupNames(fallback) {
   if (!o.length) return fromName() || fallback;
   return o.length === 1 ? o[0] : `${o.slice(0, -1).join(", ")} and ${o[o.length - 1]}`;
 }
+// 「Alex and Will asks」 막기: 친구가 둘 이상이면 ask (실서버 시험 12/15)
+const asksVerb = () => (others().length > 1 ? "ask" : "asks");
 
 // ---------- 1. sign in ----------
 function viewSignIn(prefill) {
@@ -361,7 +363,7 @@ function viewWaiting(accepted) {
   setTop({ gear: true });
   const friend = groupNames("");
   const mailRow = state.mail_requests
-    ? h("div", { class: "mini" }, h("span", { class: "ico" }, icon("mail")), h("span", { text: accepted ? `We'll email you when ${friend || "a friend"} asks.` : "We'll email you when it's your turn." }))
+    ? h("div", { class: "mini" }, h("span", { class: "ico" }, icon("mail")), h("span", { text: accepted ? `We'll email you when ${friend || "a friend"} ${friend ? asksVerb() : "asks"}.` : "We'll email you when it's your turn." }))
     : h("button", { class: "mini", onclick: viewSettings }, h("span", { class: "ico" }, icon("mail")), h("span", { text: "Turn on email to know when a friend needs your answer." }), h("span", { class: "go", text: "›" }));
   show(
     h("div", { class: "c mt30" }, h("span", { class: "chip" }, friend ? h("span", { class: "av", text: initial(friend) }) : null, friend ? `Group with ${friend}` : "Join request sent")),
@@ -648,7 +650,7 @@ async function viewHome() {
     ...answered,
     ...(blocks.length ? blocks : [h("div", { class: "empty" }, h("div", { class: "ic" }, icon("shield")),
       h("div", { class: "t", text: "No requests right now" }),
-      h("p", { class: "hint", text: state.mail_requests ? `We'll email you when ${friend} asks.` : `Requests show up here when ${friend} asks.` }))]),
+      h("p", { class: "hint", text: state.mail_requests ? `We'll email you when ${friend} ${asksVerb()}.` : `Requests show up here when ${friend} ${asksVerb()}.` }))]),
     historyCard(p.history),
   );
 }
