@@ -29,6 +29,9 @@ const APP_NAMES = {
 // 목록에 없는 앱은 패키지 이름(com.xxx) 대신 「an app」
 const appName = (p) => APP_NAMES[p] || "an app";
 
+// 045 차단 카테고리 칩 이름 (앱 l10n chipName* 와 같게)
+const CHIP_NAMES = { BETTING: "Betting", GAMES: "Games", SOCIAL: "Social", VIDEO: "Video", BROWSERS: "Other browsers" };
+
 const DEVICE_LABEL = {
   APP: "in the app", WEB_IPHONE: "on iPhone", WEB_IPAD: "on iPad", WEB_ANDROID: "on Android web",
   WEB_MAC: "on Mac", WEB_WINDOWS: "on Windows", WEB_OTHER: "on the web",
@@ -379,11 +382,12 @@ function viewWaiting(accepted) {
 // ---------- 4/5. requests ----------
 async function loadPending() {
   const since = new Date(Date.now() - 30 * 60000).toISOString();
-  const [u, c, cheat, goal, rem, hist, prof] = await Promise.all([
+  const [u, c, chip, cheat, goal, rem, hist, prof] = await Promise.all([
     sb.from("unlock_requests").select("id, requester_id, target_package, duration_minutes, reason, requested_at")
       .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at"),
     sb.from("change_requests").select("id, requester_id, kind, value, reason, requested_at")
       .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at"),
+    loadChipRequests(since),
     rpc("get_cheat_days").catch(() => null),
     rpc("get_group_goal").catch(() => null),
     rpc("get_pending_removals").catch(() => []),
@@ -393,7 +397,7 @@ async function loadPending() {
   if (u.error) throw u.error;
   if (c.error) throw c.error;
   return {
-    unlock: u.data || [], change: c.data || [],
+    unlock: u.data || [], change: c.data || [], chip,
     cheat: ((cheat && cheat.asks) || []).filter((a) => a.my_vote == null),
     goal: goal && goal.status === "PROPOSED" && goal.proposed_by !== me.id && !(goal.votes || []).some((v) => v.user_id === me.id) ? goal : null,
     removals: (rem || []).filter((r) => r.can_respond && !(r.declined_by || []).includes(me.id)),
@@ -401,6 +405,21 @@ async function loadPending() {
     status: groupStatus(prof),
   };
 }
+
+// 045 칩 끄기·칩 속 앱 빼기 요청. 045 전 서버엔 표가 없음 → 빈 목록(다른 요청은 그대로 보임)
+async function loadChipRequests(since) {
+  const { data, error } = await sb.from("category_requests").select("id, requester_id, kind, category, package, reason, requested_at")
+    .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at");
+  if (error) return []; // 045 가 없는 서버
+  if ((data || []).some((r) => r.package && !APP_NAMES[r.package])) {
+    // 053 함수: 승인할 수 있는 요청의 (요청 id, 앱 이름)만. 053 전이면 패키지 이름을 보여 줌(앱의 승인 카드와 같음)
+    const names = await sb.rpc("category_request_app_names");
+    for (const n of names.data || []) chipAppNames.set(n.id, n.name);
+  }
+  return data || [];
+}
+const chipAppNames = new Map(); // 요청 id → 앱 이름
+const chipAppName = (c) => APP_NAMES[c.package] || chipAppNames.get(c.id) || c.package;
 
 // 041(D-171·D-172): 지금 보호가 꺼진 친구·앱이 지워진 듯한 친구·가입 7일 안 계정은 알림 설정과 상관없이 보여 줌.
 // 같은 그룹 ACTIVE 멤버만(들어오기 신청 중인 사람 빼기). 041 전 서버엔 칸이 없어 아무것도 안 보임
@@ -561,6 +580,20 @@ function pendingBlocks(p) {
         ? EXPIRED : { kind: "no", t: "Not now", d: `${who} will keep things as they are.` },
     }));
   }
+  for (const c of p.chip) {
+    const who = nick(c.requester_id), cat = CHIP_NAMES[c.category] || "a category";
+    const app = c.kind === "CAT_APP_OFF" ? chipAppName(c) : null;
+    const what = app ? `unblock ${app} (${cat})` : `stop blocking ${cat}`;
+    const decide = (approve) => rpc("decide_category_request", { req_id: c.id, approve });
+    out.push(requestBlock({
+      key: "chip:" + c.id, who, tile: initial(app || cat),
+      title: `${who} wants a change`, sub: `${cap(what)} · asked ${time12(c.requested_at)}`, reason: c.reason,
+      until: new Date(new Date(c.requested_at).getTime() + 30 * 60000), total: 30,
+      holdLabel: "Hold to approve",
+      approve: async () => (await decide(true)) === "expired" ? EXPIRED : { kind: "ok", t: "Approved", d: `${who} can ${what}.` },
+      decline: async () => (await decide(false)) === "expired" ? EXPIRED : { kind: "no", t: "Not now", d: `${who} will keep things as they are.` },
+    }));
+  }
   for (const a of p.cheat) {
     const who = a.nickname || nick(a.user_id);
     out.push(requestBlock({
@@ -636,7 +669,7 @@ async function viewHome() {
     const hit = [...pendingKeys, ...results.keys()].some((k) => String(k).endsWith(":" + deepLink.id));
     // group 링크의 id 는 그룹 기록 id 라 요청 id 와 다름 → 풀기·바꾸기 링크만
     if (!hit && (deepLink.open === "unlock" || deepLink.open === "change")) gone = h("div", { class: "mini" }, h("span", { class: "ico" }, icon("shield")),
-      h("span", { text: "That request has already been answered or has expired. You can see it in History." }));
+      h("span", { text: "That request has already been answered or has expired." + (deepLink.open === "unlock" ? " You can see it in History." : "") })); // 칩 요청은 기록에 없음(053)
   }
   // Inside the first 24 hours with nothing to decline: show the stepper instead of an empty list
   if (!state.can_approve && !blocks.length && !answered.length && !IS_ANDROID) return viewWaiting(true);
