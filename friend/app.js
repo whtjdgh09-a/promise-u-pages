@@ -9,7 +9,7 @@ if (window.top !== window.self) { document.documentElement.replaceChildren(); th
 
 const SUPABASE_URL = "https://gehmlmbzzdxesswlshbv.supabase.co";
 const SUPABASE_KEY = "sb_publishable_Dg7jTakF5SVp1vCqc5BIzA_Xf30bcSw"; // public key, same as the app
-const TERMS_VERSION = "2026-12-02"; // lib/config/app_config.dart termsVersion
+const TERMS_VERSION = "2026-12-22"; // terms.html 시행일·lib/config/app_config.dart termsVersion 과 같게
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.haeyochekchek.promiseu";
 const REFRESH_MS = 15000;
 const HOLD_MS = 1500;   // same as the app's hold-to-approve
