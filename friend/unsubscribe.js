@@ -28,7 +28,7 @@ if (window.top !== window.self) { document.documentElement.replaceChildren(); th
     : what === "comeback" ? L("Turn off come-back emails", "복귀 안내 메일 끄기") : L("Stop all Promise U emails", "Promise U 메일 모두 그만 받기");
   $("title").textContent = label;
   if (!/^[0-9a-f]{64}$/.test(token)) {
-    $("desc").textContent = L("This link is incomplete. Please use the link from your most recent Promise U email.", "링크가 잘렸어요. 가장 최근에 받은 Promise U 메일의 링크를 눌러 주세요.");
+    $("desc").textContent = L("This link is incomplete. Please use the link from your most recent Promise U email.", "링크가 올바르지 않아요. 가장 최근에 받은 Promise U 메일의 링크를 눌러 주세요.");
     return;
   }
   $("desc").textContent = what === "weekly"
