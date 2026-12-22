@@ -174,7 +174,10 @@ const KO_TEXT = {
   "You": "나", "{who} {device}": "{who}({device})",
   "Cancelled": "취소", "Waiting": "대기 중",
   "Recent": "최근 기록", "{n} min of {app}": "{app} {n}분",
-  "That request has already been answered or has expired. You can see it in History.": "이미 답했거나 만료된 요청이에요. 최근 기록에서 볼 수 있어요.",
+  "That request has already been answered or has expired.": "이미 답했거나 만료된 요청이에요.", "You can see it in History.": "최근 기록에서 볼 수 있어요.",
+  // 045 카테고리 칩 요청 (이름은 앱 app_ko.arb chipName* 와 같게)
+  "Betting": "도박", "Games": "게임", "Social": "SNS", "Video": "영상", "Other browsers": "다른 브라우저", "a category": "카테고리",
+  "unblock {app} ({cat})": "{app} 차단 해제({cat})", "stop blocking {cat}": "{cat} 차단 해제",
   "Requests": "받은 요청",
   "On Android, approve in the Promise U app. Get it on Google Play.": "안드로이드에서는 Promise U 앱에서 승인해 주세요. Google Play에서 받기",
   "No requests right now": "지금은 요청이 없어요",
@@ -223,6 +226,9 @@ const APP_NAMES = {
 };
 // 목록에 없는 앱은 패키지 이름(com.xxx) 대신 「an app」
 const appName = (p) => APP_NAMES[p] || t("an app");
+
+// 045 차단 카테고리 칩 이름 (앱 l10n chipName* 와 같게)
+const CHIP_NAMES = { BETTING: t("Betting"), GAMES: t("Games"), SOCIAL: t("Social"), VIDEO: t("Video"), BROWSERS: t("Other browsers") };
 
 const DEVICE_LABEL = {
   APP: t("in the app"), WEB_IPHONE: t("on iPhone"), WEB_IPAD: t("on iPad"), WEB_ANDROID: t("on Android web"),
@@ -581,11 +587,12 @@ function viewWaiting(accepted) {
 // ---------- 4/5. requests ----------
 async function loadPending() {
   const since = new Date(Date.now() - 30 * 60000).toISOString();
-  const [u, c, cheat, goal, rem, hist, prof] = await Promise.all([
+  const [u, c, chip, cheat, goal, rem, hist, prof] = await Promise.all([
     sb.from("unlock_requests").select("id, requester_id, target_package, duration_minutes, reason, requested_at")
       .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at"),
     sb.from("change_requests").select("id, requester_id, kind, value, reason, requested_at")
       .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at"),
+    loadChipRequests(since),
     rpc("get_cheat_days").catch(() => null),
     rpc("get_group_goal").catch(() => null),
     rpc("get_pending_removals").catch(() => []),
@@ -595,7 +602,7 @@ async function loadPending() {
   if (u.error) throw u.error;
   if (c.error) throw c.error;
   return {
-    unlock: u.data || [], change: c.data || [],
+    unlock: u.data || [], change: c.data || [], chip,
     cheat: ((cheat && cheat.asks) || []).filter((a) => a.my_vote == null),
     goal: goal && goal.status === "PROPOSED" && goal.proposed_by !== me.id && !(goal.votes || []).some((v) => v.user_id === me.id) ? goal : null,
     removals: (rem || []).filter((r) => r.can_respond && !(r.declined_by || []).includes(me.id)),
@@ -603,6 +610,22 @@ async function loadPending() {
     status: groupStatus(prof),
   };
 }
+
+// 045 칩 끄기·칩 속 앱 빼기 요청. 045 전 서버엔 표가 없음 → 빈 목록(다른 요청은 그대로 보임)
+async function loadChipRequests(since) {
+  const { data, error, status } = await sb.from("category_requests").select("id, requester_id, kind, category, package, reason, requested_at")
+    .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at");
+  // 표가 없는 서버(045 전)만 빈 목록. 그 밖 오류는 다른 요청 조회처럼 알림(「요청 없음」으로 보이지 않게)
+  if (error) { if (status === 404 || error.code === "PGRST205" || error.code === "42P01") return []; throw error; }
+  if ((data || []).some((r) => r.package && !APP_NAMES[r.package])) {
+    // 053 함수: 승인할 수 있는 요청의 (요청 id, 앱 이름)만. 053 전이면 패키지 이름을 보여 줌(앱의 승인 카드와 같음)
+    const names = await sb.rpc("category_request_app_names");
+    for (const n of names.data || []) chipAppNames.set(n.id, n.name);
+  }
+  return data || [];
+}
+const chipAppNames = new Map(); // 요청 id → 앱 이름
+const chipAppName = (c) => APP_NAMES[c.package] || chipAppNames.get(c.id) || c.package;
 
 // 041(D-171·D-172): 지금 보호가 꺼진 친구·앱이 지워진 듯한 친구·가입 7일 안 계정은 알림 설정과 상관없이 보여 줌.
 // 같은 그룹 ACTIVE 멤버만(들어오기 신청 중인 사람 빼기). 041 전 서버엔 칸이 없어 아무것도 안 보임
@@ -763,6 +786,20 @@ function pendingBlocks(p) {
         ? EXPIRED : { kind: "no", t: t("Not now"), d: t("{who} will keep things as they are.", { who }) },
     }));
   }
+  for (const c of p.chip) {
+    const who = nick(c.requester_id), cat = CHIP_NAMES[c.category] || t("a category");
+    const app = c.kind === "CAT_APP_OFF" ? chipAppName(c) : null;
+    const what = app ? t("unblock {app} ({cat})", { app, cat }) : t("stop blocking {cat}", { cat });
+    const decide = (approve) => rpc("decide_category_request", { req_id: c.id, approve });
+    out.push(requestBlock({
+      key: "chip:" + c.id, who, tile: initial(app || cat),
+      title: t("{who} wants a change", { who }), sub: t("{what} · asked {time}", { what: cap(what), time: time12(c.requested_at) }), reason: c.reason,
+      until: new Date(new Date(c.requested_at).getTime() + 30 * 60000), total: 30,
+      holdLabel: t("Hold to approve"),
+      approve: async () => (await decide(true)) === "expired" ? EXPIRED : { kind: "ok", t: t("Approved"), d: t("{who} can {what}.", { who, what }) },
+      decline: async () => (await decide(false)) === "expired" ? EXPIRED : { kind: "no", t: t("Not now"), d: t("{who} will keep things as they are.", { who }) },
+    }));
+  }
   for (const a of p.cheat) {
     const who = a.nickname ? person(a.nickname) : nick(a.user_id);
     out.push(requestBlock({
@@ -839,7 +876,7 @@ async function viewHome() {
     const hit = [...pendingKeys, ...results.keys()].some((k) => String(k).endsWith(":" + deepLink.id));
     // group 링크의 id 는 그룹 기록 id 라 요청 id 와 다름 → 풀기·바꾸기 링크만
     if (!hit && (deepLink.open === "unlock" || deepLink.open === "change")) gone = h("div", { class: "mini" }, h("span", { class: "ico" }, icon("shield")),
-      h("span", { text: t("That request has already been answered or has expired. You can see it in History.") }));
+      h("span", { text: t("That request has already been answered or has expired.") + (deepLink.open === "unlock" ? " " + t("You can see it in History.") : "") })); // 칩 요청은 기록에 없음(053)
   }
   // Inside the first 24 hours with nothing to decline: show the stepper instead of an empty list
   if (!state.can_approve && !blocks.length && !answered.length && !IS_ANDROID) return viewWaiting(true);
