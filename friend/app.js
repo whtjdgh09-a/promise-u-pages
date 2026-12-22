@@ -408,9 +408,10 @@ async function loadPending() {
 
 // 045 칩 끄기·칩 속 앱 빼기 요청. 045 전 서버엔 표가 없음 → 빈 목록(다른 요청은 그대로 보임)
 async function loadChipRequests(since) {
-  const { data, error } = await sb.from("category_requests").select("id, requester_id, kind, category, package, reason, requested_at")
+  const { data, error, status } = await sb.from("category_requests").select("id, requester_id, kind, category, package, reason, requested_at")
     .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at");
-  if (error) return []; // 045 가 없는 서버
+  // 표가 없는 서버(045 전)만 빈 목록. 그 밖 오류는 다른 요청 조회처럼 알림(「요청 없음」으로 보이지 않게)
+  if (error) { if (status === 404 || error.code === "PGRST205" || error.code === "42P01") return []; throw error; }
   if ((data || []).some((r) => r.package && !APP_NAMES[r.package])) {
     // 053 함수: 승인할 수 있는 요청의 (요청 id, 앱 이름)만. 053 전이면 패키지 이름을 보여 줌(앱의 승인 카드와 같음)
     const names = await sb.rpc("category_request_app_names");
