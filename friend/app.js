@@ -389,7 +389,7 @@ async function loadPending() {
       .eq("status", "PENDING").neq("requester_id", me.id).gt("requested_at", since).order("requested_at"),
     loadChipRequests(since),
     rpc("get_cheat_days").catch(() => null),
-    rpc("get_group_goal").catch(() => null),
+    loadGoal().catch(() => null),
     rpc("get_pending_removals").catch(() => []),
     rpc("get_request_history", { days: 7 }).catch(() => []),
     rpc("group_member_profiles").catch(() => []),
@@ -400,10 +400,18 @@ async function loadPending() {
     unlock: u.data || [], change: c.data || [], chip,
     cheat: ((cheat && cheat.asks) || []).filter((a) => a.my_vote == null),
     goal: goal && goal.status === "PROPOSED" && goal.proposed_by !== me.id && !(goal.votes || []).some((v) => v.user_id === me.id) ? goal : null,
+    // 059: 「못 지키면」 약속의 취소 제안 (참여자 모두 동의해야 취소)
+    goalCancel: goal && goal.status === "ACTIVE" && goal.penalty && goal.cancel && goal.participant && !(goal.cancel.agreed || []).includes(me.id) ? goal : null,
     removals: (rem || []).filter((r) => r.can_respond && !(r.declined_by || []).includes(me.id)),
     history: (hist || []).slice(0, 8),
     status: groupStatus(prof),
   };
+}
+
+// 059: ver 2 = 「못 지키면」을 아는 화면. 059 전 서버에는 인자가 없음(PGRST202) → 인자 없이
+async function loadGoal() {
+  try { return await rpc("get_group_goal", { ver: 2 }); }
+  catch (e) { if (e.code !== "PGRST202") throw e; return rpc("get_group_goal"); }
 }
 
 // 045 칩 끄기·칩 속 앱 빼기 요청. 045 전 서버엔 표가 없음 → 빈 목록(다른 요청은 그대로 보임)
@@ -543,6 +551,15 @@ function requestBlock(r) {
 
 const EXPIRED = { kind: "no", t: "Expired", d: "This request expired before it was answered." };
 
+// 059 「못 지키면」: 할 일 글과 기준. 웹 친구는 놓친 날을 세지 않음(앱이 없어 확인 불가)
+function penaltyNote(g) {
+  const n = (v, one, many) => (v === 1 ? one : many);
+  return h("div", {},
+    h("p", { class: "vote", text: "If someone misses" }),
+    h("div", { class: "reason", text: g.penalty }),
+    h("p", { class: "vote", text: `${g.limit} ${n(g.limit, "request", "requests")} a day · ${g.allowed === 0 ? "no missed days" : `up to ${g.allowed} missed ${n(g.allowed, "day", "days")}`}. Only friends on the Android app are counted.` }));
+}
+
 function pendingBlocks(p) {
   const out = [];
   for (const r of p.unlock) {
@@ -611,10 +628,34 @@ function pendingBlocks(p) {
   if (p.goal) {
     const g = p.goal, who = nick(g.proposed_by);
     out.push(requestBlock({
-      key: "goal:" + g.id, who, tile: "◎", title: `${who} proposed a goal`, sub: `${g.target_days} days in a row for “${g.reward}”`,
+      key: "goal:" + g.id, who, tile: "◎", title: `${who} proposed a goal`,
+      sub: g.penalty ? `${g.target_days} days for “${g.reward}”` : `${g.target_days} days in a row for “${g.reward}”`,
+      note: g.penalty ? penaltyNote(g) : null,
       vote: "Everyone in the group needs to agree.", holdLabel: "Hold to agree",
-      approve: async () => { await rpc("vote_goal", { goal: g.id, agree: true }); return { kind: "ok", t: "Agreed", d: "Thanks for backing the group goal." }; },
+      approve: async () => {
+        // 「못 지키면」 글을 위에 보여 줬을 때만 「봤음」을 함께 보냄(없으면 서버가 승인을 막음)
+        const res = await rpc("vote_goal", { goal: g.id, agree: true, ...(g.penalty ? { seen_penalty: true } : {}) });
+        if (res === "expired") return EXPIRED;
+        if (res === "already") return { kind: "no", t: "Already closed", d: "This goal is no longer waiting for answers." };
+        return { kind: "ok", t: "Agreed", d: "Thanks for backing the group goal." };
+      },
       decline: async () => { await rpc("vote_goal", { goal: g.id, agree: false }); return { kind: "no", t: "Not now", d: "The goal won't start." }; },
+    }));
+  }
+  if (p.goalCancel) {
+    const g = p.goalCancel, who = nick(g.cancel.proposed_by);
+    const closed = { kind: "no", t: "Already closed", d: "This cancel request is no longer open." };
+    const answer = (agree) => rpc("vote_goal_cancel", { goal: g.id, agree });
+    out.push(requestBlock({
+      key: "goalcancel:" + g.cancel.expires_at + ":" + g.id, who, tile: "◎", title: `${who} wants to cancel`, sub: `The promise for “${g.reward}”`,
+      note: penaltyNote(g),
+      vote: "Everyone has to agree within 48 hours.", holdLabel: "Hold to agree", declineLabel: "Keep going",
+      approve: async () => {
+        const res = await answer(true);
+        if (res === "cancelled") return { kind: "ok", t: "Canceled", d: "The promise is canceled." };
+        return res === "ok" ? { kind: "ok", t: "Agreed", d: "Waiting for the others." } : closed;
+      },
+      decline: async () => (await answer(false)) === "declined" ? { kind: "no", t: "Keeping it", d: "The promise continues." } : closed,
     }));
   }
   for (const r of p.removals) {
