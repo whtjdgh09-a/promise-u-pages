@@ -740,7 +740,8 @@ function requestBlock(r) {
     busy = false;
     await refresh();
   };
-  const canApprove = !IS_ANDROID && state.can_approve;
+  // noDayWait = 그룹 약속 카드: 앱·서버(vote_goal·vote_goal_cancel)에 참여 24시간 제한이 없어 웹도 숨기지 않음. 그 밖 요청은 24시간 뒤에만
+  const canApprove = !IS_ANDROID && (state.can_approve || r.noDayWait);
   const rq = h("div", { class: "rq" },
     r.reason ? h("div", { class: "reason", text: `“${r.reason}”` }) : null,
     r.note || null,
@@ -849,7 +850,7 @@ function pendingBlocks(p) {
       key: "goal:" + g.id, who, tile: "◎", title: t("{who} proposed a goal", { who }),
       sub: t(g.penalty ? "{days} days for “{reward}”" : "{days} days in a row for “{reward}”", { days: g.target_days, reward: g.reward }),
       note: g.penalty ? penaltyNote(g) : null,
-      vote: t("Everyone in the group needs to agree."), holdLabel: t("Hold to agree"),
+      vote: t("Everyone in the group needs to agree."), holdLabel: t("Hold to agree"), noDayWait: true,
       approve: async () => {
         // 「못 지키면」 글을 위에 보여 줬을 때만 「봤음」을 함께 보냄(없으면 서버가 승인을 막음)
         const res = await rpc("vote_goal", { goal: g.id, agree: true, ...(g.penalty ? { seen_penalty: true } : {}) });
@@ -867,7 +868,7 @@ function pendingBlocks(p) {
     out.push(requestBlock({
       key: "goalcancel:" + g.cancel.expires_at + ":" + g.id, who, tile: "◎", title: t("{who} wants to cancel", { who }), sub: t("The promise for “{reward}”", { reward: g.reward }),
       note: penaltyNote(g),
-      vote: t("Everyone has to agree within 48 hours."), holdLabel: t("Hold to agree"), declineLabel: t("Keep going"),
+      vote: t("Everyone has to agree within 48 hours."), holdLabel: t("Hold to agree"), declineLabel: t("Keep going"), noDayWait: true,
       approve: async () => {
         const res = await answer(true);
         if (res === "cancelled") return { kind: "ok", t: t("Canceled"), d: t("The promise is canceled.") };
