@@ -21,6 +21,7 @@ button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--me); outline-offset: 2px; }
 a { color: var(--me); }
 p { margin: 0; }
+:root:lang(ko) body { word-break: keep-all; } /* 한국어는 낱말 중간에서 줄을 바꾸지 않음 */
 .hidden { display: none !important; }
 
 /* top bar */
